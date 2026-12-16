@@ -251,23 +251,51 @@ const mlgwQuestionGroups = [
 const mlgwFastMoneyQuestions = [
   {
     question: "Name an MLGW service.",
-    answers: [["Electricity", 55, ["power", "electric", "electric service", "electric power", "light"]]],
+    answers: [
+      ["Electricity", 55, ["power", "electric", "electric service", "electric power", "light"]],
+      ["Water", 28, ["water service", "drinking water"]],
+      ["Natural gas", 17, ["gas", "gas service"]],
+    ],
   },
   {
     question: "Name a piece of personal protective equipment.",
-    answers: [["Hard hat", 40, ["hardhat", "helmet"]]],
+    answers: [
+      ["Hard hat", 40, ["hardhat", "helmet"]],
+      ["Safety glasses", 23, ["goggles", "protective eyewear", "safety goggles"]],
+      ["Work gloves", 15, ["gloves", "safety gloves"]],
+      ["Steel-toe boots", 12, ["work boots", "steel toe boots", "safety boots"]],
+      ["Hearing protection", 10, ["earplugs", "ear plugs", "earmuffs"]],
+    ],
   },
   {
     question: "Name something employees complain about.",
-    answers: [["Meetings", 35, ["too many meetings"]]],
+    answers: [
+      ["Meetings", 35, ["too many meetings"]],
+      ["Workload", 24, ["too much work", "being overworked"]],
+      ["Pay", 18, ["salary", "low pay", "wages"]],
+      ["Computer problems", 13, ["computer issues", "slow computers", "technology problems"]],
+      ["Schedule changes", 10, ["schedule", "changing shifts", "shift changes"]],
+    ],
   },
   {
     question: "Name something you never want to smell in your house.",
-    answers: [["Natural gas", 45, ["gas", "gas odor"]]],
+    answers: [
+      ["Natural gas", 45, ["gas", "gas odor"]],
+      ["Smoke", 25, ["fire", "something burning"]],
+      ["Spoiled food", 15, ["rotten food", "food gone bad"]],
+      ["Sewage", 9, ["sewer", "sewer gas"]],
+      ["Mold", 6, ["mildew", "a musty smell"]],
+    ],
   },
   {
     question: "Name a word frequently used in an IT meeting.",
-    answers: [["Upgrade", 30, ["upgrades", "software upgrade"]]],
+    answers: [
+      ["Upgrade", 30, ["upgrades", "software upgrade"]],
+      ["Security", 25, ["cybersecurity", "information security"]],
+      ["Network", 18, ["networking", "computer network"]],
+      ["Ticket", 15, ["tickets", "help desk ticket", "support ticket"]],
+      ["Server", 12, ["servers"]],
+    ],
   },
 ];
 

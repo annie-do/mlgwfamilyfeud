@@ -76,7 +76,7 @@ If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run 
 4. Select **Award round pot** during play to end the board and award its points to any team, or select **Award round points** when the board ends. You can change the amount or enter zero. **Reassign round pot** replaces the award before the next board. Use **Adjust points** to add or subtract points from any team. For automatic scoring, turn on **Automatically award round points** in **Setup**. If teams tie for the lead after three rounds, those teams play sudden death for a deciding point.
 5. In **Fast Money**, read the first question before starting each clock. Player one gets 20 seconds for all five questions. Player two gets 25 seconds for the same five questions and must replace duplicate answers. Both sets of answers appear when player two finishes. The team needs 200 combined points to win the bonus. [Family Feud Live Fast Money rules](https://familyfeudlive.com/rules2019_03.pdf#page=9).
 
-The **MLGW Employee Edition** Fast Money preset scores the one provided top answer for each of its five questions. Those answers are worth up to 205 points combined. To play with more scoring answers per question, use **Pick five questions** and select regular boards from the pool.
+The **MLGW Employee Edition** Fast Money preset has five questions with several scored answers each. Click the answer the contestant gave to record its points and advance. Use **Pass / next question** to skip, or **Type a guess** to enter a response outside the answer key.
 
 ## Edit the questions
 

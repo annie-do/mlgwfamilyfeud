@@ -99,6 +99,15 @@ function restoreGame() {
     game.bonus.phase = 'paused';
     game.bonus.deadline = null;
   }
+  if (game.bonus && game.bonus.phase !== 'result') {
+    const updatedQuestions = questionBank.bonusSets.flatMap(({ questions }) => questions);
+    game.bonus.questions = game.bonus.questions.map((question) => {
+      if (question?.answers?.length !== 1) return question;
+      const [topAnswer, topPoints] = question.answers[0];
+      return updatedQuestions.find((updated) => updated.question === question.question &&
+        updated.answers[0][0] === topAnswer && updated.answers[0][1] === topPoints) ?? question;
+    });
+  }
   state = { ...game, round, playedQuestions: new Set(playedQuestions), scores: game.names.map((_, team) => game.scores[team] ?? 0), roster: Array.isArray(game.roster) ? game.roster : [] };
   state.roster.forEach((player, index) => {
     if (!Number.isInteger(player.team) || player.team < 0 || player.team >= state.names.length) player.team = index % state.names.length;
@@ -694,8 +703,8 @@ function renderControls() {
         controls = button(`Resume ${bonus.remaining}s clock`, 'start-player', 'primary');
         break;
       case 'running':
-        instruction = 'Click each response as it is given. The audience sees the answers after both attempts.';
-        controls = button('Pass', 'skip') + button('End attempt', 'end-attempt');
+        instruction = 'Click the answer given to record its points and advance. Use Pass / next question to skip a question.';
+        controls = button('Pass / next question', 'skip') + button('End attempt', 'end-attempt');
         break;
       case 'result':
         instruction = 'Review both players’ answers and their survey points.';
