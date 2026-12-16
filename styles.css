@@ -3,14 +3,14 @@
   font-family: 'Segoe UI', system-ui, sans-serif;
   background: var(--background);
   color: var(--text);
-  --background: #2b1716;
+  --background: #351619;
   --text: #fff5ed;
-  --inset: #351c1a;
-  --surface: #472321;
-  --panel: #552923;
-  --raised: #69302b;
-  --divider: #82473f;
-  --border: #b16e64;
+  --inset: #431a1d;
+  --surface: #562023;
+  --panel: #642326;
+  --raised: #79292b;
+  --divider: #903e41;
+  --border: #bc6a6c;
   --gold: #ffd075;
   --muted: #ead2c8;
   --green: #a1c9ac;
@@ -49,10 +49,10 @@ button {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-button:hover:enabled { background: #843932; }
+button:hover:enabled { background: #9a3436; }
 .small-button { min-height: 36px; padding: 6px 11px; font-size: .82rem; background: var(--surface); }
-.primary { background: #a13b33; border-color: #cf796c; color: #fff7f1; }
-.primary:hover:enabled { background: #b7463c; }
+.primary { background: #ae2529; border-color: #cf796c; color: #fff7f1; }
+.primary:hover:enabled { background: #be3236; }
 .danger { color: #ffccb8; border-color: #9a3f34; background: #48100c; }
 .danger:hover:enabled { background: #6c160f; }
 
@@ -60,7 +60,7 @@ button:hover:enabled { background: #843932; }
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: linear-gradient(150deg, #2a1c18a6, #29191878 48%, #241918be),
+  background: linear-gradient(150deg, #46181bbc, #4a1c1e83 48%, #351517d3),
     linear-gradient(#aaa49e88, #aaa49e88),
     #2a201c url('winter-woodland.jpg') center / cover no-repeat;
   background-blend-mode: normal, saturation, normal;
@@ -114,7 +114,7 @@ button:hover:enabled { background: #843932; }
   padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: linear-gradient(#79362f, #502521);
+  background: linear-gradient(#8d2a2d, #5e2023);
   box-shadow: inset 0 1px #ffffff16, 0 4px 12px #21060470;
   text-align: center;
 }
@@ -171,7 +171,7 @@ button:hover:enabled { background: #843932; }
     var(--bulb) center bottom / var(--bulb-spacing) var(--marquee-band) repeat-x,
     var(--bulb) left center / var(--marquee-band) var(--bulb-spacing) repeat-y,
     var(--bulb) right center / var(--marquee-band) var(--bulb-spacing) repeat-y,
-    #752f28;
+    #8a292c;
   box-shadow: 0 0 30px #d1875340, 0 0 50px #d1875322, 0 11px 32px #210604a6, inset 0 0 8px #251205;
 }
 .marquee-lights {
@@ -205,7 +205,7 @@ button:hover:enabled { background: #843932; }
   padding: 14px clamp(12px, 3vw, 30px) 10px;
   border: 2px solid #d6a47b;
   border-radius: 16px;
-  background: linear-gradient(160deg, #6e302a, #44241f 75%);
+  background: linear-gradient(160deg, #802426, #4c1719 75%);
   box-shadow: inset 0 0 35px #0009, 0 0 5px #1c1208;
   text-align: center;
 }
@@ -223,12 +223,12 @@ h1 { margin: 5px 0 15px; font-size: clamp(1.04rem, 2.7vw, 1.85rem); line-height:
   grid-template-columns: minmax(0, 1fr) 3rem;
   min-height: 47px;
   overflow: hidden;
-  border: 1px solid #b55d51;
+  border: 1px solid #cb5758;
   border-radius: 6px;
-  background: linear-gradient(180deg, #923c35, #803028 52%, #632923 53%, #542520);
+  background: linear-gradient(180deg, #b72527, #9e1d20 52%, #801a1d 53%, #68171a);
   box-shadow: inset 0 1px #ffd2b644, 0 2px 4px #0007;
 }
-.answer-tile .rank { grid-column: 1 / -1; align-self: center; justify-self: center; padding: 1px 11px; border: 1px solid #b16e64; border-radius: 5px; background: #502622; color: var(--text); font-size: 1rem; line-height: 1.55; font-weight: 850; }
+.answer-tile .rank { grid-column: 1 / -1; align-self: center; justify-self: center; padding: 1px 11px; border: 1px solid #bc6a6c; border-radius: 5px; background: #631d21; color: var(--text); font-size: 1rem; line-height: 1.55; font-weight: 850; }
 .answer-tile.revealed { border-color: var(--green); background: linear-gradient(#275c3b, #183c2b); animation: reveal .3s ease-out; }
 .answer-name, .answer-points { display: grid; align-items: center; font-weight: 850; line-height: 1.15; }
 .answer-name { padding: 5px 10px; text-transform: uppercase; overflow-wrap: anywhere; }
@@ -329,7 +329,7 @@ dialog .field-note { margin-top: 5px; }
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: linear-gradient(150deg, #2a1c18a6, #29191878 48%, #241918be),
+  background: linear-gradient(150deg, #46181bbc, #4a1c1e83 48%, #351517d3),
     linear-gradient(#aaa49e88, #aaa49e88),
     #2a201c url('winter-woodland.jpg') center / cover no-repeat;
   background-blend-mode: normal, saturation, normal;
@@ -347,7 +347,7 @@ dialog .field-note { margin-top: 5px; }
 .check-in-display .join-card {
   width: min(100%, 720px);
   border-color: #c4846d8c;
-  background: linear-gradient(150deg, #753831f5, #4e2924f7);
+  background: linear-gradient(150deg, #8b2b2df5, #5b1a1cf7);
   border-radius: 26px;
   box-shadow: 0 22px 70px #1b0504b0, inset 0 0 0 5px #fff1c014;
 }
