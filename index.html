@@ -10,7 +10,7 @@
   <script defer src="check-in-config.js"></script>
   <script defer src="online-check-in.js"></script>
   <script defer src="check-in-qr.js"></script>
-  <script defer src="game.js?v=host-scoring"></script>
+  <script defer src="game.js?v=host-turns"></script>
 </head>
 <body>
   <header class="topbar">
@@ -181,8 +181,8 @@
   <dialog id="guide-dialog" aria-labelledby="guide-title">
     <h2 id="guide-title">How to play</h2>
     <ol>
-      <li><strong>Face-off.</strong> Pick the team that buzzed first. The top answer wins immediately. Otherwise, each opponent gets one chance in turn to beat the best answer. The winner can play or pass.</li>
-      <li><strong>Play.</strong> Misses during play add a red X below the playing team’s score. After three strikes, opponents get one guess each in turn. The first correct guess wins the pot. If every steal misses, the playing team keeps it.</li>
+      <li><strong>Face-off.</strong> Pick the team that buzzed first. The top answer wins immediately. Otherwise, choose which eligible opponent answers next. The winner can play or pass.</li>
+      <li><strong>Play.</strong> Misses add a red X below the playing team’s score. After three strikes, pick which opponent tries to steal. Each opponent gets one guess. The first correct guess wins the pot. If every steal misses, the playing team keeps it.</li>
       <li><strong>Score.</strong> Select Award round points to choose the team and amount. Use Adjust points to correct a team’s total. The highest-scoring team advances. Teams tied for the lead play sudden death.</li>
       <li><strong>Fast Money.</strong> Two players try the same five questions in 20 and 25 seconds. Player two waits out of earshot. Duplicate answers must be replaced. A combined 200 points wins the bonus.</li>
     </ol>

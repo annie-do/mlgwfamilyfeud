@@ -262,6 +262,16 @@ function lockAnswerClock() {
   update('', true);
 }
 
+function settleFaceoff(round) {
+  round.team = round.faceoffLeader;
+  if (round.team === null) {
+    round.phase = 'buzz';
+    return 'No team found an answer. Start a new face-off.';
+  }
+  round.phase = 'choice';
+  return '';
+}
+
 function submitRoundAnswer(index) {
   const round = state.round;
   if (!roundCanAnswer(round)) return;
@@ -274,7 +284,7 @@ function submitRoundAnswer(index) {
   }
   clearInterval(answerTimer);
   round.clock = null;
-  const message = expired ? 'Time expired.' : '';
+  let message = expired ? 'Time expired.' : '';
 
   const answers = roundData().answers;
   if (index >= 0 && (!round.tiebreak || index === 0)) {
@@ -300,30 +310,25 @@ function submitRoundAnswer(index) {
         round.faceoffLeader = round.team;
       }
       if (index !== 0 && round.faceoffQueue.length) {
-        round.team = round.faceoffQueue.shift();
-        round.phase = 'faceoff-second';
-        break;
-      }
-      if (round.faceoffLeader === null) {
         round.team = null;
-        round.phase = 'buzz';
-        update('No team found an answer. Start a new face-off.');
-        return;
+        round.phase = 'faceoff-pick';
+      } else {
+        message = settleFaceoff(round) || message;
       }
-      round.team = round.faceoffLeader;
-      round.phase = 'choice';
       break;
     case 'play':
       if (index < 0) round.strikes += 1;
       if (round.strikes === 3) {
         round.stealQueue = opponentsAfter(round.playingTeam);
-        round.team = round.stealQueue.shift();
-        round.phase = 'steal';
+        round.team = null;
+        round.phase = 'steal-pick';
       }
       break;
     case 'steal':
-      if (index < 0 && round.stealQueue.length) round.team = round.stealQueue.shift();
-      else finishRound(index < 0 ? round.playingTeam : round.team);
+      if (index < 0 && round.stealQueue.length) {
+        round.team = null;
+        round.phase = 'steal-pick';
+      } else finishRound(index < 0 ? round.playingTeam : round.team);
       break;
   }
   update(message);
@@ -496,9 +501,11 @@ function renderStage() {
   const status = {
     buzz: 'Get ready for the face-off',
     'faceoff-first': `${teamName(round.team)} buzzed in`,
+    'faceoff-pick': 'Waiting for the next face-off team',
     'faceoff-second': `${teamName(round.team)} has one chance to beat the board`,
     choice: `${teamName(round.team)} can play or pass`,
     play: `${teamName(round.team)} plays the board`,
+    'steal-pick': 'Waiting for a team to attempt the steal',
     steal: `${teamName(round.team)} has one guess to steal`,
     'round-end': roundResult,
     champion: `${teamName(state.champion)} wins the game!`,
@@ -614,6 +621,14 @@ function renderControls() {
         instruction = round.tiebreak ? 'Pick the team that buzzed first. Only the top answer wins.' : 'Pick the team that buzzed first to start the face-off.';
         controls = faceoffTeams().map((team, index) => button(`${teamName(team)} buzzed`, 'buzz', index === 0 ? 'primary' : '', team)).join('');
         break;
+      case 'faceoff-pick':
+        instruction = 'Choose the next team to answer in the face-off.';
+        controls = round.faceoffQueue.map((team) => button(`${teamName(team)} answers`, 'select-team', '', team)).join('');
+        break;
+      case 'steal-pick':
+        instruction = 'Choose which team gets the next steal attempt.';
+        controls = round.stealQueue.map((team) => button(`${teamName(team)} tries to steal`, 'select-team', '', team)).join('');
+        break;
       case 'choice':
         instruction = `Ask ${teamName(round.team)} whether they want to play or pass the board.`;
         controls = button('Play the board', 'play', 'primary') + opponentsAfter(round.team).map((team) => button(`Pass to ${teamName(team)}`, 'pass', '', team)).join('');
@@ -644,8 +659,7 @@ function renderControls() {
           controls = answerClockOptions.map((seconds) => button(
             `Start ${seconds}s clock`, 'start-clock', seconds === answerSeconds(round) ? 'primary' : '', seconds,
           )).join('');
-        }
-        else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
+        } else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
         controls += button(round.phase === 'play' ? 'Mark strike' : 'Mark miss', 'miss', 'danger');
     }
   }
@@ -684,6 +698,18 @@ function handleControl(event) {
       playSound('buzz');
       update();
       break;
+    case 'select-team': {
+      const selectingSteal = round.phase === 'steal-pick';
+      if (!selectingSteal && round.phase !== 'faceoff-pick') return;
+      const remaining = selectingSteal ? round.stealQueue : round.faceoffQueue;
+      const selected = remaining.indexOf(value);
+      if (selected === -1) return;
+      remaining.splice(selected, 1);
+      round.team = value;
+      round.phase = selectingSteal ? 'steal' : 'faceoff-second';
+      update();
+      break;
+    }
     case 'manual':
       if (state.bonus) submitBonusAnswer('', value);
       else submitRoundAnswer(value);
@@ -990,7 +1016,8 @@ function openRoundPicker(type) {
   fillSelect('bonus-set', [...questionBank.bonusSets.map(({ name }) => name), 'Pick five questions'], bonus?.questionIndexes ? customBonusSet : bonus?.setIndex ?? 0);
   renderBonusQuestionInputs(bonus?.questionIndexes);
   fillSelect('bonus-team', state.names, bonus?.team ?? leadingTeams()[0]);
-  byId('round-picker-note').textContent = roundCanAnswer(round) || round.phase === 'choice' || bonus?.phase === 'running'
+  byId('round-picker-note').textContent = roundCanAnswer(round) ||
+    ['choice', 'faceoff-pick', 'steal-pick'].includes(round.phase) || bonus?.phase === 'running'
     ? 'Starting another round clears the current board and any unbanked points.'
     : 'Select a question and point value, or set up a Fast Money round.';
   syncRoundPicker();
@@ -1245,9 +1272,13 @@ if (audienceMode) {
     state.names = names;
     state.autoBankPoints = byId('auto-bank-points').checked;
     if (countChanged) rebalanceRoster();
-    state.round.faceoffQueue = state.round.faceoffQueue.filter((team) => team < names.length);
-    state.round.stealQueue = state.round.stealQueue.filter((team) => team < names.length);
-    update('', true);
+    const { round } = state;
+    round.faceoffQueue = round.faceoffQueue.filter((team) => team < names.length);
+    round.stealQueue = round.stealQueue.filter((team) => team < names.length);
+    let message = '';
+    if (round.phase === 'faceoff-pick' && !round.faceoffQueue.length) message = settleFaceoff(round);
+    if (round.phase === 'steal-pick' && !round.stealQueue.length) finishRound(round.playingTeam);
+    update(message, true);
   });
   byId('sound').addEventListener('click', () => {
     soundEnabled = !soundEnabled;
