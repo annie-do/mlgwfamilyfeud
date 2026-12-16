@@ -42,10 +42,10 @@ function matchAnswer(answers, guess) {
   return answers.findIndex(([label, , aliases = []]) => [label, ...aliases].some((item) => normalize(item) === normalized));
 }
 
-function saveGame() {
+function gameSnapshot() {
   const { playedQuestions, round } = state;
   const typedOpen = byId('typed-entry').open;
-  const snapshot = {
+  return {
     ...state,
     playedQuestions: [...playedQuestions],
     round: { ...round, revealed: [...round.revealed] },
@@ -53,8 +53,11 @@ function saveGame() {
     typedOpen,
     draft: typedOpen ? byId('guess')?.value : '',
   };
+}
+
+function saveGame() {
   try {
-    localStorage.setItem(saveKey, JSON.stringify(snapshot));
+    localStorage.setItem(saveKey, JSON.stringify(gameSnapshot()));
     byId('storage-status').hidden = true;
   } catch {
     const status = byId('storage-status');
@@ -65,18 +68,24 @@ function saveGame() {
   }
 }
 
-function restoreGame() {
-  let saved;
-  try {
-    saved = JSON.parse(localStorage.getItem(saveKey));
-  } catch {
-    return false;
+function restoreGame(saved) {
+  if (saved === undefined) {
+    try {
+      saved = JSON.parse(localStorage.getItem(saveKey));
+    } catch {
+      return false;
+    }
   }
   if (!saved || !Array.isArray(saved.names) || saved.names.length < minTeams || saved.names.length > maxTeams || !Array.isArray(saved.scores) ||
       (saved.scores.length !== saved.names.length && saved.scores.length !== minTeams) ||
       !Array.isArray(saved.playedQuestions) || !Array.isArray(saved.round?.revealed) || !Array.isArray(saved.round?.question?.answers) ||
       (saved.bonus && (!Array.isArray(saved.bonus.questions) || !Array.isArray(saved.bonus.answers)))) return false;
 
+  clearInterval(answerTimer);
+  clearInterval(bonusTimer);
+  clearTimeout(strikeTimeout);
+  byId('strike-flash').hidden = true;
+  feedback = '';
   const { round, playedQuestions, typedOpen, draft, soundEnabled: savedSound, ...game } = saved;
   round.revealed = new Set(round.revealed);
   // Earlier saves only made room for one opponent in the face-off and steal.
@@ -133,8 +142,75 @@ function restoreGame() {
   renderStage();
   renderControls();
   if (byId('guess') && typeof draft === 'string') byId('guess').value = draft;
+  publishStage();
   saveGame();
   return true;
+}
+
+function validGameFile(game) {
+  const integer = (value, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= min && value <= max;
+  const question = (value) => typeof value?.question === 'string' && Array.isArray(value.answers) && value.answers.length > 0 &&
+    value.answers.every((entry) => Array.isArray(entry) && typeof entry[0] === 'string' && integer(entry[1]) &&
+      (entry[2] === undefined || Array.isArray(entry[2]) && entry[2].every((alias) => typeof alias === 'string')));
+  if (!Array.isArray(game?.names) || !integer(game.names.length, minTeams, maxTeams) ||
+      !game.names.every((name) => typeof name === 'string' && name.trim() && name.length <= 24) ||
+      !Array.isArray(game.scores) || game.scores.length !== game.names.length ||
+      !game.scores.every((score) => integer(score)) ||
+      !Array.isArray(game.playedQuestions) || !game.playedQuestions.every((index) => integer(index)) ||
+      !Array.isArray(game.roster) || !Array.isArray(game.clearedCheckIns) ||
+      !integer(game.checkInPort, 1024, 65535)) return false;
+  const team = (index) => integer(index, 0, game.names.length - 1);
+  if (!game.roster.every((player) => typeof player?.name === 'string' && team(player.team)) ||
+      !game.clearedCheckIns.every((id) => typeof id === 'string')) return false;
+  const { round, bonus } = game;
+  if (!round || !question(round.question) || !integer(round.index) || !integer(round.questionIndex, -1, questionPool.length - 1) ||
+      !integer(round.multiplier, 1) || !integer(round.pot) || !integer(round.strikes, 0, 3) ||
+      !['buzz', 'faceoff-first', 'faceoff-pick', 'faceoff-second', 'choice', 'play', 'steal-pick', 'steal', 'round-end', 'champion'].includes(round.phase) ||
+      ![round.team, round.playingTeam, round.winner, round.faceoffLeader, game.champion].every((value) => value == null || team(value)) ||
+      !Array.isArray(round.faceoffQueue) || !round.faceoffQueue.every(team) || !Array.isArray(round.stealQueue) || !round.stealQueue.every(team) ||
+      !Array.isArray(round.revealed) || !round.revealed.every((index) => integer(index, 0, round.question.answers.length - 1)) ||
+      (round.clock && !integer(round.clock.remaining, 1, 10)) ||
+      (round.award && (!team(round.award.team) || !integer(round.award.points)))) return false;
+  if (!bonus) return true;
+  if (!team(bonus.team) || !integer(bonus.player, 0, 1) || !integer(bonus.remaining, 0, 25) ||
+      !['ready', 'running', 'paused', 'result'].includes(bonus.phase) ||
+      !Array.isArray(bonus.questions) || bonus.questions.length !== fastMoneyQuestionCount || !bonus.questions.every(question) ||
+      !Array.isArray(bonus.answers) || bonus.answers.length !== 2) return false;
+  if (bonus.phase === 'result' && !bonus.answers.every((answers) => answers?.length === fastMoneyQuestionCount)) return false;
+  if (bonus.phase !== 'result' && !(bonus.answers[bonus.player]?.length < fastMoneyQuestionCount)) return false;
+  if (bonus.player === 1 && bonus.answers[0]?.length !== fastMoneyQuestionCount) return false;
+  return bonus.answers.every((answers) => Array.isArray(answers) && answers.length <= fastMoneyQuestionCount &&
+    answers.every((answer, index) => typeof answer?.answer === 'string' && integer(answer.index, -1, bonus.questions[index].answers.length - 1)));
+}
+
+function downloadGameFile() {
+  const file = new Blob([JSON.stringify({ format: saveKey, game: gameSnapshot() }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `mlgw-family-feud-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function loadGameFile(event) {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const status = byId('game-file-status');
+  let saved;
+  try {
+    saved = JSON.parse(await file.text());
+  } catch {
+    status.textContent = 'This file could not be read as a game save.';
+    return;
+  }
+  if (saved?.format !== saveKey || !validGameFile(saved.game) || !restoreGame(saved.game)) {
+    status.textContent = 'Choose a valid MLGW Family Feud game save.';
+    return;
+  }
+  byId('game-file-dialog').close();
+  showFeedback('Game file loaded. Any running clock has been paused.');
 }
 
 function startGame(names, roster = [], clearedCheckIns = []) {
@@ -1017,12 +1093,12 @@ function closePlayerEditor() {
   byId('player-edit-form').hidden = true;
 }
 
-function refreshRoster() {
+function refreshRoster(save = true) {
   if (byId('roster-dialog').open) renderRoster();
   renderScoreboard();
   if (byId('team-roster-dialog').open) renderTeamRoster();
   publishStage();
-  saveGame();
+  if (save) saveGame();
 }
 
 function syncCheckIns(records) {
@@ -1199,7 +1275,8 @@ async function toggleFullscreen() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
   } catch {
-    if (!audienceMode) showFeedback('Full screen is unavailable here. Try your browser’s full screen command.');
+    if (audienceMode) byId('audience-fullscreen').title = 'Use your browser’s full screen command.';
+    else showFeedback('Full screen is unavailable here. Try your browser’s full screen command.');
   }
 }
 
@@ -1220,6 +1297,8 @@ byId('team-roster-dialog').addEventListener('close', () => {
 
 if (audienceMode) {
   document.body.classList.add('audience');
+  byId('audience-fullscreen').hidden = false;
+  byId('audience-fullscreen').addEventListener('click', toggleFullscreen);
   document.title = 'MLGW Family Feud · Audience';
   byId('question').textContent = 'Waiting for the host…';
   window.addEventListener('message', (event) => {
@@ -1245,7 +1324,20 @@ if (audienceMode) {
   });
 } else {
   const audienceSession = getAudienceSession();
-  startOnlineCheckIn(syncCheckIns, rosterByTeam);
+  const publishCheckInRoster = startOnlineCheckIn(syncCheckIns, rosterByTeam);
+  window.addEventListener('storage', (event) => {
+    if (event.key !== saveKey || !event.newValue) return;
+    let saved;
+    try { saved = JSON.parse(event.newValue); } catch { return; }
+    if (!Array.isArray(saved?.roster) || !Array.isArray(saved.clearedCheckIns) ||
+        JSON.stringify(saved.names) !== JSON.stringify(state.names) ||
+        JSON.stringify(saved.roster) === JSON.stringify(state.roster) &&
+        JSON.stringify(saved.clearedCheckIns) === JSON.stringify(state.clearedCheckIns)) return;
+    state.roster = saved.roster;
+    state.clearedCheckIns = saved.clearedCheckIns;
+    refreshRoster(false);
+    publishCheckInRoster?.();
+  });
   byId('present-roster').addEventListener('click', () => {
     presentedRosterTeam = presentedRosterTeam === viewedRosterTeam ? null : viewedRosterTeam;
     renderTeamRoster();
@@ -1266,6 +1358,13 @@ if (audienceMode) {
     else submitRoundAnswer(matchAnswer(roundData().answers, guess));
   });
   byId('settings').addEventListener('click', openSetup);
+  byId('game-file').addEventListener('click', () => {
+    byId('game-file-status').textContent = '';
+    byId('game-file-dialog').showModal();
+  });
+  byId('download-game').addEventListener('click', downloadGameFile);
+  byId('choose-game-file').addEventListener('click', () => byId('load-game-file').click());
+  byId('load-game-file').addEventListener('change', loadGameFile);
   byId('adjust-score').addEventListener('click', () => openScoreForm(false));
   byId('score-form').addEventListener('submit', saveScore);
   byId('score-form').addEventListener('input', () => byId('score-points').setCustomValidity(''));
@@ -1407,12 +1506,24 @@ if (audienceMode) {
     byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
   });
   byId('audience').addEventListener('click', () => {
+    const display = new URL(location.href);
+    display.searchParams.set('view', 'audience-v2');
+    display.hash = `audience=${audienceSession}`;
     if (audienceWindow && !audienceWindow.closed) {
+      try {
+        if (audienceWindow.location.href !== display.href) {
+          audienceConnected = false;
+          audienceWindow.location.replace(display.href);
+        }
+      } catch {
+        audienceConnected = false;
+        audienceWindow.location.href = display.href;
+      }
       audienceWindow.focus();
       return;
     }
     audienceConnected = false;
-    audienceWindow = window.open(`#audience=${audienceSession}`, '_blank', 'popup');
+    audienceWindow = window.open(display.href, '_blank', 'popup');
     if (!audienceWindow) showFeedback('Allow pop-ups in your browser to open the audience screen.');
   });
   window.addEventListener('message', (event) => {

@@ -13,10 +13,12 @@ A host-led survey game with a lighted answer board, face-offs, strikes, steals, 
 
 The host page saves your game automatically as JSON in the browser’s local storage. Reopen the same game URL in the same browser profile to restore teams, scores, strikes, revealed answers, and Fast Money progress. Local-file saves and GitHub Pages saves are stored separately. Running clocks return paused at the last displayed second. Click **Resume clock** when the contestants are ready. An audience window left open during a host refresh reconnects automatically.
 
+Use **Game file → Save game file** to download your scores, team names, roster, and round progress as a JSON file. On another computer, open the game and choose **Game file → Load game file**. The loaded game reflects the saved moment.
+
 ## Set up the two screens
 
 - **Host.** Keep the original window open on your laptop. Click an answer in the host key to reveal it and add its points to the round pot. For automatic matching, open **Type a guess** below the answer key. Switching sound on plays a test tone in the host window.
-- **Audience.** Click **Audience screen** to open a separate window. Move it to an extended monitor or projector and press **F** in that window for full screen. The audience sees the questions, revealed answers, strikes, and scores as you update them. For a video call, share just this window.
+- **Audience.** Click **Audience screen** to open a separate window. Move it to an extended monitor or projector and click **Full screen** or press **F**. The live audience view stays connected to the host window on the same computer. To use a saved game on another computer, load the game file there before opening its audience window.
 
 ## Check players in over the internet
 
@@ -24,7 +26,7 @@ The host game and guest form both open on GitHub Pages. A Cloudflare Worker rece
 
 1. On the host laptop, open the [game](https://annie-do.github.io/mlgwfamilyfeud/) and choose **Team check-in → Online QR check-in**.
 2. Enter the host password and select **Start online check-in**. Choose **Open QR display**, move that window to the projector, and click **Full screen** or press **F**. Guests can scan with their phones using mobile data or Wi-Fi.
-3. Keep the host game open so it can assign players to teams. The QR display shows each assigned team and its players as they check in. Select **End online check-in** when finished. This closes the join link and clears the hosted room. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
+3. Keep the host game open so it can assign players to teams. Other tabs in the same browser profile can reopen the same QR. The display shows each assigned team and its players as they check in. Select **End online check-in** when finished to close the guest link. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
 
 ### Deploy the hosted check-in service
 

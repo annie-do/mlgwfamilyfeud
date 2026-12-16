@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#2a0807">
+  <meta name="theme-color" content="#251918">
   <title>MLGW Family Feud</title>
-  <link rel="stylesheet" href="styles.css?v=holly-red">
+  <link rel="stylesheet" href="styles.css?v=soft-holiday">
   <script defer src="questions.js?v=fast-money-answers"></script>
   <script defer src="check-in-config.js"></script>
-  <script defer src="online-check-in.js?v=qr-rosters"></script>
+  <script defer src="online-check-in.js?v=shared-room"></script>
   <script defer src="check-in-qr.js"></script>
-  <script defer src="game.js?v=qr-rosters"></script>
+  <script defer src="game.js?v=audience-fullscreen"></script>
 </head>
 <body>
+  <button id="audience-fullscreen" class="small-button audience-fullscreen" type="button" hidden>Full screen</button>
   <header class="topbar">
     <div class="brand"><span class="brand-mark" aria-hidden="true">ϟ</span><span>MLGW <strong>Family Feud</strong></span></div>
     <div class="top-actions">
@@ -20,6 +21,7 @@
       <button type="button" id="audience" class="small-button">Audience screen</button>
       <button type="button" id="fullscreen" class="small-button">Full screen</button>
       <button type="button" id="settings" class="small-button">Setup</button>
+      <button type="button" id="game-file" class="small-button" aria-haspopup="dialog">Game file</button>
       <button type="button" id="roster" class="small-button">Team check-in</button>
       <button type="button" id="reset" class="small-button danger">Reset game</button>
     </div>
@@ -63,6 +65,18 @@
       </details>
     </section>
   </main>
+
+  <dialog id="game-file-dialog" aria-labelledby="game-file-title">
+    <h2 id="game-file-title">Save or load a game</h2>
+    <p>Save a file with your scores, team roster, and current round. Loading it replaces the game in this browser.</p>
+    <div class="dialog-actions">
+      <button id="download-game" type="button" class="primary">Save game file</button>
+      <button id="choose-game-file" type="button" class="small-button">Load game file</button>
+      <button type="button" class="small-button" data-close>Done</button>
+    </div>
+    <input id="load-game-file" type="file" accept=".json,application/json" hidden>
+    <p id="game-file-status" class="field-note" role="status"></p>
+  </dialog>
 
   <dialog id="team-roster-dialog" class="team-roster-dialog" aria-labelledby="team-roster-title">
     <h2 id="team-roster-title"></h2>

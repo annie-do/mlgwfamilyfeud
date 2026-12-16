@@ -23,9 +23,11 @@ function startOnlineCheckIn(onPlayers, getTeams) {
   const start = form.querySelector('button');
   const close = document.getElementById('close-online-check-in');
   const show = document.getElementById('show-online-check-in');
-  const storageKey = `mlgw-feud-room:${location.pathname}`;
+  const legacyKey = `mlgw-feud-room:${location.pathname}`;
+  const storageKey = `mlgw-feud-room-shared:${new URL('.', location.href).pathname}`;
   let credentials;
   let timer;
+  let releaseRoom;
   let lastSavedAssignments;
   let closing = false;
   let displayWindow;
@@ -37,11 +39,26 @@ function startOnlineCheckIn(onPlayers, getTeams) {
     }
   }
 
-  function showRoom(room) {
-    credentials = room;
+  function readRoom(value) {
     try {
-      if (room) sessionStorage.setItem(storageKey, JSON.stringify(room));
-      else sessionStorage.removeItem(storageKey);
+      const saved = JSON.parse(value);
+      if (/^[a-f0-9]{24}$/.test(saved?.id) && /^[a-f0-9]{64}$/.test(saved?.token)) return saved;
+    } catch { /* Ignore an invalid room. */ }
+    return null;
+  }
+
+  function showRoom(room, share = true) {
+    if (room?.id === credentials?.id && room?.token === credentials?.token) return;
+    clearTimeout(timer);
+    releaseRoom?.();
+    releaseRoom = undefined;
+    const previous = credentials;
+    credentials = room;
+    lastSavedAssignments = undefined;
+    try {
+      if (share && room) localStorage.setItem(storageKey, JSON.stringify(room));
+      else if (share && readRoom(localStorage.getItem(storageKey))?.id === previous?.id) localStorage.removeItem(storageKey);
+      if (room) sessionStorage.removeItem(legacyKey);
     } catch { /* The room still works if browser storage is unavailable. */ }
     form.hidden = Boolean(room);
     openRoom.hidden = !room;
@@ -55,7 +72,15 @@ function startOnlineCheckIn(onPlayers, getTeams) {
     link.href = guestPage.href;
     link.textContent = guestPage.href;
     drawCheckInQr(document.getElementById('online-check-in-qr'), guestPage.href);
-    poll(room);
+    if (navigator.locks) {
+      status.textContent = 'Online check-in is open.';
+      void navigator.locks.request(`${storageKey}:poll:${room.id}`, async () => {
+        if (credentials !== room) return;
+        const released = new Promise((resolve) => { releaseRoom = resolve; });
+        poll(room);
+        await released;
+      });
+    } else poll(room);
   }
 
   async function poll(room) {
@@ -94,12 +119,21 @@ function startOnlineCheckIn(onPlayers, getTeams) {
     event.preventDefault();
     start.disabled = true;
     status.textContent = 'Opening online check-in…';
-    const room = { id: randomHex(12), token: randomHex(32) };
-    try {
+    async function openRoomForBrowser() {
+      let existing;
+      try { existing = readRoom(localStorage.getItem(storageKey)); } catch { /* Storage is optional. */ }
+      if (existing) {
+        showRoom(existing, false);
+        return;
+      }
+      const room = { id: randomHex(12), token: randomHex(32) };
       await checkInRequest(room.id, '', { method: 'POST', token: password.value, data: { hostToken: room.token } });
       password.value = '';
-      lastSavedAssignments = undefined;
       showRoom(room);
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request(`${storageKey}:start`, openRoomForBrowser);
+      else await openRoomForBrowser();
     } catch (error) {
       status.textContent = error.status ? error.message : 'Could not reach online check-in. Try again.';
     } finally {
@@ -142,10 +176,19 @@ function startOnlineCheckIn(onPlayers, getTeams) {
     } finally {
       closing = false;
       close.disabled = false;
-      if (credentials === room) timer = setTimeout(() => poll(room), 3000);
+      if (credentials === room && (!navigator.locks || releaseRoom)) timer = setTimeout(() => poll(room), 3000);
     }
   });
+  window.addEventListener('storage', (event) => {
+    if (event.key !== storageKey) return;
+    const room = readRoom(event.newValue);
+    showRoom(room, false);
+    if (!room) status.textContent = 'Online check-in ended.';
+  });
   let savedRoom;
-  try { savedRoom = JSON.parse(sessionStorage.getItem(storageKey)); } catch { /* No saved room. */ }
-  if (/^[a-f0-9]{24}$/.test(savedRoom?.id) && /^[a-f0-9]{64}$/.test(savedRoom?.token)) showRoom(savedRoom);
+  try {
+    savedRoom = readRoom(localStorage.getItem(storageKey)) ?? readRoom(sessionStorage.getItem(legacyKey));
+  } catch { /* No saved room. */ }
+  if (savedRoom) showRoom(savedRoom);
+  return () => { if (credentials) publishTeams(credentials); };
 }
