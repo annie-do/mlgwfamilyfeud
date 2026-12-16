@@ -84,6 +84,12 @@ function restoreGame() {
     round.faceoffLeader = round.highest >= 0 ? round.firstTeam : null;
   }
   round.stealQueue ??= [];
+  if (!round.turnsKeepActiveTeam) {
+    // Earlier saves removed the active opponent from the queue before they answered.
+    const queue = round.phase === 'faceoff-second' ? round.faceoffQueue : round.phase === 'steal' ? round.stealQueue : null;
+    if (queue && Number.isInteger(round.team) && !queue.includes(round.team)) queue.push(round.team);
+    round.turnsKeepActiveTeam = true;
+  }
   if (round.clock?.deadline) {
     round.clock.deadline = null;
     round.clock.paused = true;
@@ -148,7 +154,7 @@ function startRound(index, { questionIndex = defaultQuestionIndex(index), multip
   } : source;
   state.round = {
     index, questionIndex, question, answerPoints, multiplier, tiebreak, phase: 'buzz', team: null, playingTeam: null,
-    highest: -1, faceoffLeader: null, faceoffQueue: [], stealQueue: [], strikes: 0, revealed: new Set(), pot: 0, winner: null, clock: null,
+    highest: -1, faceoffLeader: null, faceoffQueue: [], stealQueue: [], strikes: 0, revealed: new Set(), pot: 0, winner: null, clock: null, turnsKeepActiveTeam: true,
   };
   update();
 }
@@ -174,13 +180,15 @@ function faceoffTeams() {
   return state.round.tiebreak ? leadingTeams() : state.names.map((_, team) => team);
 }
 
-function playSound(kind) {
-  if (!soundEnabled || !window.AudioContext) return;
+async function playSound(kind) {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!soundEnabled || !Context) return false;
   try {
-    audioContext ??= new AudioContext();
-    audioContext.resume().catch(() => {});
-    const notes = { buzz: [220, 294], correct: [523, 659, 784], strike: [145, 110], win: [392, 523, 659, 784, 1047] }[kind];
-    const now = audioContext.currentTime;
+    if (!audioContext || audioContext.state === 'closed') audioContext = new Context();
+    if (audioContext.state !== 'running') await audioContext.resume();
+    if (!soundEnabled || audioContext.state !== 'running') return false;
+    const notes = { buzz: [220, 294], clock: [440], correct: [523, 659, 784], strike: [145, 110], win: [392, 523, 659, 784, 1047] }[kind];
+    const now = audioContext.currentTime + .02;
     notes.forEach((pitch, index) => {
       const oscillator = audioContext.createOscillator();
       const gain = audioContext.createGain();
@@ -188,14 +196,15 @@ function playSound(kind) {
       oscillator.type = kind === 'strike' ? 'sawtooth' : 'triangle';
       oscillator.frequency.value = pitch;
       gain.gain.setValueAtTime(.001, start);
-      gain.gain.exponentialRampToValueAtTime(.09, start + .012);
+      gain.gain.exponentialRampToValueAtTime(.21, start + .012);
       gain.gain.exponentialRampToValueAtTime(.001, start + .18);
       oscillator.connect(gain).connect(audioContext.destination);
       oscillator.start(start);
       oscillator.stop(start + .19);
     });
+    return true;
   } catch {
-    // The board remains playable when audio is unavailable.
+    return false;
   }
 }
 
@@ -209,19 +218,33 @@ function flashStrike(send = true) {
   }
 }
 
-function finishRound(winner) {
+function finishRound(winner, autoBank = state.autoBankPoints) {
   const round = state.round;
+  clearInterval(answerTimer);
+  round.clock = null;
   round.phase = 'round-end';
   round.team = winner;
   round.winner = winner;
-  round.awardPending = !state.autoBankPoints || !Number.isSafeInteger(state.scores[winner] + round.pot);
-  if (!round.awardPending) state.scores[winner] += round.pot;
+  round.awardPending = !autoBank || !Number.isSafeInteger(state.scores[winner] + round.pot);
+  if (!round.awardPending) {
+    state.scores[winner] += round.pot;
+    round.award = { team: winner, points: round.pot };
+  }
   if (!round.tiebreak && round.questionIndex >= 0) state.playedQuestions.add(round.questionIndex);
   playSound('win');
 }
 
 function roundCanAnswer(round) {
   return ['faceoff-first', 'faceoff-second', 'play', 'steal'].includes(round.phase);
+}
+
+function roundHasEnded(round) {
+  return round.phase === 'round-end' || round.phase === 'champion';
+}
+
+function postedRoundAward(round) {
+  if (!roundHasEnded(round) || round.awardPending) return null;
+  return round.award ?? { team: round.winner, points: round.pot };
 }
 
 function answerSeconds(round) {
@@ -234,6 +257,7 @@ function startAnswerClock(duration) {
   if (!round.clock && !answerClockOptions.includes(duration)) return;
   const remaining = round.clock?.remaining ?? duration;
   round.clock = { remaining, deadline: performance.now() + remaining * 1000 };
+  playSound('clock');
   answerTimer = setInterval(() => {
     const seconds = Math.max(0, Math.ceil((round.clock.deadline - performance.now()) / 1000));
     if (!seconds) {
@@ -305,6 +329,7 @@ function submitRoundAnswer(index) {
   switch (round.phase) {
     case 'faceoff-first':
     case 'faceoff-second':
+      round.faceoffQueue = round.faceoffQueue.filter((team) => team !== round.team);
       if (index >= 0 && (round.highest < 0 || index < round.highest)) {
         round.highest = index;
         round.faceoffLeader = round.team;
@@ -325,6 +350,7 @@ function submitRoundAnswer(index) {
       }
       break;
     case 'steal':
+      round.stealQueue = round.stealQueue.filter((team) => team !== round.team);
       if (index < 0 && round.stealQueue.length) {
         round.team = null;
         round.phase = 'steal-pick';
@@ -465,28 +491,55 @@ function renderAnswerClock() {
   setStageHtml('answer-clock', `<span class="${status}">${labels[status]}</span>`);
 }
 
-function scoreCardTeamPicker() {
+function selectScoreCardTeam(team) {
   const { round, bonus } = state;
-  if (bonus) return {};
-  switch (round.phase) {
-    case 'buzz': return { action: 'buzz', eligible: faceoffTeams() };
-    case 'faceoff-pick': return { action: 'select-team', eligible: round.faceoffQueue };
-    case 'steal-pick': return { action: 'select-team', eligible: round.stealQueue };
-    case 'choice': return { action: 'pass', eligible: state.names.map((_, team) => team) };
-    default: return {};
+  if (!Number.isInteger(team) || team < 0 || team >= state.names.length) return;
+  if (bonus) {
+    bonus.team = team;
+    update('', true);
+    return;
   }
+  if (roundHasEnded(round)) {
+    openScoreForm(true, team);
+    return;
+  }
+  if (round.team === team && roundCanAnswer(round)) return;
+  clearInterval(answerTimer);
+  round.clock = null;
+  round.team = team;
+  switch (round.phase) {
+    case 'buzz':
+    case 'faceoff-first': {
+      round.highest = -1;
+      round.faceoffLeader = null;
+      const eligible = faceoffTeams();
+      round.faceoffQueue = opponentsAfter(team).filter((opponent) => eligible.includes(opponent));
+      round.phase = 'faceoff-first';
+      break;
+    }
+    case 'faceoff-pick':
+      round.phase = 'faceoff-second';
+      break;
+    case 'choice':
+    case 'play':
+      round.playingTeam = team;
+      round.phase = 'play';
+      break;
+    case 'steal-pick':
+      round.phase = 'steal';
+      break;
+  }
+  playSound('buzz');
+  update();
 }
 
 function renderScoreboard() {
   const { round, bonus } = state;
-  const { action, eligible } = scoreCardTeamPicker();
   const active = bonus ? bonus.team : round.phase === 'champion' ? state.champion : round.team;
   const teams = rosterByTeam().map(({ name, players }, team) => {
     const count = team === round.playingTeam ? round.strikes : 0;
     const marks = bonus || round.tiebreak ? '' : strikeMarks(count);
-    const turn = eligible?.includes(team)
-      ? `<button type="button" class="score-turn-button" data-action="${action === 'pass' && team === round.team ? 'play' : action}" data-value="${team}" aria-labelledby="score-team-${team}" title="Select team"></button>`
-      : '';
+    const turn = `<button type="button" class="score-turn-button" data-action="pick-card-team" data-value="${team}" aria-labelledby="score-team-${team}" title="Select team"></button>`;
     const roster = players.length ? `<button type="button" class="score-roster-button" data-score-team="${team}" aria-haspopup="dialog" aria-describedby="score-team-${team}">${playerCount(players.length)}</button>` : '';
     return `<div class="score-card${active === team ? ' active' : ''}"><span id="score-team-${team}">${escapeHtml(name)}</span><strong>${state.scores[team]}</strong>${marks}${turn}${roster}</div>`;
   });
@@ -509,8 +562,8 @@ function renderStage() {
   }
 
   const data = roundData();
-  const answered = round.phase === 'round-end' || round.phase === 'champion';
-  const { team: pointsTeam, points } = round.award ?? { team: round.winner, points: round.pot };
+  const answered = roundHasEnded(round);
+  const { team: pointsTeam, points } = postedRoundAward(round) ?? { team: round.winner, points: round.pot };
   const roundResult = round.awardPending
     ? `${teamName(round.winner)} wins the round · Points pending`
     : points === 0 ? 'Round complete · No points awarded' : `${teamName(pointsTeam)} banks ${points} ${points === 1 ? 'point' : 'points'}`;
@@ -658,12 +711,12 @@ function renderControls() {
         const next = round.index + 1;
         const label = next < defaultRoundCount ? 'Next round' : leadingTeams().length > 1 ? 'Sudden death' : 'Show winner';
         instruction = 'Review the completed board before continuing.';
-        controls = button(label, 'advance', 'primary');
+        controls = button(label, 'advance', 'primary') + button('Reassign round pot', 'award-points');
         break;
       }
       case 'champion':
         instruction = 'Choose two players from the winning team for Fast Money.';
-        controls = button('Set up Fast Money', 'bonus', 'primary');
+        controls = button('Set up Fast Money', 'bonus', 'primary') + button('Reassign round pot', 'award-points');
         break;
       default:
         instruction = `Start the clock when ${teamName(round.team)} is ready. If you need time to find their answer, click Answer given to stop the clock.`;
@@ -678,6 +731,7 @@ function renderControls() {
         } else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
         controls += button(round.phase === 'play' ? 'Mark strike' : 'Mark miss', 'miss', 'danger');
     }
+    if (!roundHasEnded(round) && round.pot > 0) controls += button('Award round pot', 'award-points');
   }
 
   byId('instruction').textContent = instruction;
@@ -705,25 +759,14 @@ function handleControl(event) {
   const value = Number(control.dataset.value);
   switch (control.dataset.action) {
     case 'buzz':
-      round.team = value;
-      round.highest = -1;
-      round.faceoffLeader = null;
-      const eligible = faceoffTeams();
-      round.faceoffQueue = opponentsAfter(value).filter((team) => eligible.includes(team));
-      round.phase = 'faceoff-first';
-      playSound('buzz');
-      update();
+    case 'pick-card-team':
+      selectScoreCardTeam(value);
       break;
     case 'select-team': {
       const selectingSteal = round.phase === 'steal-pick';
       if (!selectingSteal && round.phase !== 'faceoff-pick') return;
       const remaining = selectingSteal ? round.stealQueue : round.faceoffQueue;
-      const selected = remaining.indexOf(value);
-      if (selected === -1) return;
-      remaining.splice(selected, 1);
-      round.team = value;
-      round.phase = selectingSteal ? 'steal' : 'faceoff-second';
-      update();
+      if (remaining.includes(value)) selectScoreCardTeam(value);
       break;
     }
     case 'manual':
@@ -734,12 +777,10 @@ function handleControl(event) {
     case 'start-clock': startAnswerClock(value); break;
     case 'lock-clock': lockAnswerClock(); break;
     case 'pass':
-      round.team = value;
-      // Passing starts play with the selected team.
+      selectScoreCardTeam(value);
+      break;
     case 'play':
-      round.playingTeam = round.team;
-      round.phase = 'play';
-      update();
+      selectScoreCardTeam(round.team);
       break;
     case 'advance': advanceRound(); break;
     case 'award-points': openScoreForm(true); break;
@@ -761,18 +802,25 @@ function openSetup() {
   byId('setup-dialog').showModal();
 }
 
-function openScoreForm(awardRound) {
+function openScoreForm(awardRound, selectedTeam) {
   const dialog = byId('score-dialog');
   const points = byId('score-points');
   const { round } = state;
+  const previous = awardRound ? postedRoundAward(round) : null;
+  const startingTeam = awardRound
+    ? selectedTeam ?? previous?.team ?? round.winner ?? round.team ?? 0
+    : state.bonus?.team ?? round.team ?? 0;
+  const early = awardRound && !roundHasEnded(round);
   dialog.dataset.mode = awardRound ? 'award' : 'adjust';
-  byId('score-title').textContent = awardRound ? 'Award round points' : 'Adjust team points';
-  byId('score-help').textContent = awardRound
-    ? 'Choose a team and edit the amount if needed. Enter 0 to end the round without awarding points.'
-    : 'Enter a positive number to add points or a negative number to remove them.';
+  byId('score-title').textContent = previous ? 'Reassign round pot' : awardRound ? 'Award round points' : 'Adjust team points';
+  let help = 'Enter a positive number to add points or a negative number to remove them.';
+  if (previous) help = 'Change the team or amount. This replaces the previous award.';
+  else if (early) help = 'Confirming ends this round. Choose the team and amount to award.';
+  else if (awardRound) help = 'Choose a team and amount. Enter 0 to finish without awarding points.';
+  byId('score-help').textContent = help;
   byId('save-score').textContent = awardRound ? 'Confirm round points' : 'Apply adjustment';
-  fillSelect('score-team', state.names, awardRound ? round.winner : round.team ?? 0);
-  points.value = awardRound ? String(round.pot) : '';
+  fillSelect('score-team', state.names, startingTeam);
+  points.value = awardRound ? String(previous?.points ?? round.pot) : '';
   points.setCustomValidity('');
   if (awardRound) points.min = '0';
   else points.removeAttribute('min');
@@ -786,11 +834,14 @@ function saveScore(event) {
   const points = byId('score-points');
   const team = Number(byId('score-team').value);
   const amount = points.valueAsNumber;
-  const updated = state.scores[team] + amount;
   const { round } = state;
   const awardRound = dialog.dataset.mode === 'award';
-  if (awardRound && !round.awardPending) {
-    dialog.close();
+  const previous = awardRound ? postedRoundAward(round) : null;
+  const oldAmount = previous?.points ?? 0;
+  const updated = state.scores[team] - (previous?.team === team ? oldAmount : 0) + amount;
+  if (previous && previous.team !== team && oldAmount > state.scores[previous.team]) {
+    points.setCustomValidity(`Restore the previous award to ${teamName(previous.team)} with Adjust points before moving it.`);
+    points.reportValidity();
     return;
   }
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(updated) || updated < 0 || (awardRound ? amount < 0 : amount === 0)) {
@@ -798,11 +849,14 @@ function saveScore(event) {
     points.reportValidity();
     return;
   }
-  state.scores[team] = updated;
   if (awardRound) {
+    if (!roundHasEnded(round)) finishRound(team, false);
+    if (oldAmount && previous.team !== team) state.scores[previous.team] -= oldAmount;
     round.award = { team, points: amount };
     round.awardPending = false;
-  } else if (round.phase === 'champion' && !state.bonus) {
+  }
+  state.scores[team] = updated;
+  if (round.phase === 'champion' && !state.bonus) {
     const leaders = leadingTeams();
     if (leaders.length === 1) state.champion = leaders[0];
     else {
@@ -1303,10 +1357,13 @@ if (audienceMode) {
     if (round.phase === 'steal-pick' && !round.stealQueue.length) finishRound(round.playingTeam);
     update(message, true);
   });
-  byId('sound').addEventListener('click', () => {
+  byId('sound').addEventListener('click', async () => {
     soundEnabled = !soundEnabled;
     renderSoundSetting();
     saveGame();
+    if (soundEnabled && !(await playSound('correct')) && soundEnabled) {
+      showFeedback('Sound could not start. Check your browser’s audio settings and try again.');
+    }
   });
   byId('fullscreen').addEventListener('click', toggleFullscreen);
   document.addEventListener('fullscreenchange', () => {
