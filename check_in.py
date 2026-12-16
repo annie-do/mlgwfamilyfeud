@@ -140,7 +140,7 @@ def page(mode, join_url):
           <button type="submit" class="primary">Join game</button></form><p id="connection" role="status"></p>'''
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>MLGW Family Feud · Team check-in</title><link rel="stylesheet" href="/styles.css">
+      <title>MLGW Family Feud · Team check-in</title><link rel="stylesheet" href="/styles.css?v=winter">
       <script defer src="/check-in.js"></script></head><body data-check-in="{mode}" data-online="{online}">
       <main class="join-screen"><section class="join-card"><div class="round-label">MLGW Family Feud</div>{content}</section></main></body></html>'''
 
