@@ -24,7 +24,7 @@ The host game and guest form both open on GitHub Pages. A Cloudflare Worker rece
 
 1. On the host laptop, open the [game](https://annie-do.github.io/mlgwfamilyfeud/) and choose **Team check-in → Online QR check-in**.
 2. Enter the host password and select **Start online check-in**. Choose **Open QR display**, move that window to the projector, and click **Full screen** or press **F**. Guests can scan with their phones using mobile data or Wi-Fi.
-3. Keep the host game open so it can assign players to teams. Select **End online check-in** when finished. This closes the join link and clears the hosted room. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
+3. Keep the host game open so it can assign players to teams. The QR display shows each assigned team and its players as they check in. Select **End online check-in** when finished. This closes the join link and clears the hosted room. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
 
 ### Deploy the hosted check-in service
 

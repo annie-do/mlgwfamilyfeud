@@ -329,6 +329,7 @@ dialog .field-note { margin-top: 5px; }
 .join-card form button { width: 100%; margin-top: 10px; }
 .join-card #connection { color: var(--gold); font-weight: 700; }
 .join-qr { display: block; width: min(100%, 400px); margin: 20px auto; image-rendering: pixelated; }
+#online-check-in-qr { max-width: 240px; }
 .check-in-display .join-card {
   width: min(100%, 720px);
   border-color: #ffd07585;
@@ -346,6 +347,8 @@ dialog .field-note { margin-top: 5px; }
 .check-in-display [role="status"]:empty { display: none; }
 .join-card:has(.qr-rosters:not([hidden])) { width: min(100%, 1100px); }
 .qr-rosters { text-align: left; }
+.check-in-display .qr-rosters .roster-teams { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.check-in-display .qr-rosters .roster-card { background: #162745; }
 .qr-rosters h2 { margin: 0; font-size: 1.2rem; }
 @media (min-width: 760px) {
   .qr-display:has(.qr-rosters:not([hidden])) { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: start; gap: 24px; }

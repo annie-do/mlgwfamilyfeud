@@ -140,10 +140,11 @@ def page(mode, join_url):
           <input id="name" name="name" autocomplete="name" maxlength="60" required>
           <button type="submit" class="primary">Join game</button></form><p id="connection" role="status"></p>'''
     screen_classes = "join-screen check-in-display" if mode == "host" else "join-screen"
+    roster_script = '<script defer src="/check-in-rosters.js"></script>' if mode == "host" else ""
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>MLGW Family Feud · Team check-in</title><link rel="stylesheet" href="/styles.css?v=bonus-check-in">
-      <script defer src="/check-in.js?v=bonus-check-in"></script></head><body data-check-in="{mode}" data-online="{online}">
+      {roster_script}<script defer src="/check-in.js?v=qr-rosters"></script></head><body data-check-in="{mode}" data-online="{online}">
       <main class="{screen_classes}"><section class="join-card"><div class="round-label">MLGW Family Feud</div>{content}</section></main></body></html>'''
 
 
@@ -217,9 +218,9 @@ class CheckInHandler(BaseHTTPRequestHandler):
             self.write(200, (ROOT / path[1:]).read_bytes(), f"{kind}; charset=utf-8")
         elif path == "/qr.svg" and self.host_only():
             self.write(200, check_in.qr, "image/svg+xml")
-        elif path in ("/check-in.js", "/styles.css"):
-            filename, kind = ("check-in.js", "text/javascript") if path.endswith(".js") else ("styles.css", "text/css")
-            self.write(200, (ROOT / filename).read_bytes(), f"{kind}; charset=utf-8")
+        elif path in ("/check-in.js", "/check-in-rosters.js", "/styles.css"):
+            kind = "text/javascript" if path.endswith(".js") else "text/css"
+            self.write(200, (ROOT / path[1:]).read_bytes(), f"{kind}; charset=utf-8")
         elif path == "/winter-woodland.jpg":
             self.write(200, (ROOT / path[1:]).read_bytes(), "image/jpeg")
         elif path == "/host/players" and self.host_only():

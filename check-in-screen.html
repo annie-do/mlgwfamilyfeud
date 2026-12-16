@@ -4,24 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Team check-in · MLGW Family Feud</title>
-  <link rel="stylesheet" href="styles.css?v=bonus-check-in">
+  <link rel="stylesheet" href="styles.css?v=qr-rosters">
   <script defer src="check-in-config.js"></script>
   <script defer src="online-check-in.js?v=bonus-check-in"></script>
   <script defer src="check-in-qr.js"></script>
-  <script defer src="check-in-screen.js"></script>
+  <script defer src="check-in-rosters.js"></script>
+  <script defer src="check-in-screen.js?v=qr-rosters"></script>
 </head>
 <body>
   <main class="join-screen check-in-display">
     <section class="join-card" aria-labelledby="check-in-title">
       <div class="round-label">MLGW Family Feud</div>
       <h1 id="check-in-title">Scan to join a team</h1>
-      <div id="check-in-display-link" hidden>
-        <p>Open your phone camera and scan the code.</p>
-        <canvas id="check-in-display-qr" class="join-qr" role="img" aria-label="QR code for the team check-in link"></canvas>
-        <p><a id="check-in-guest-link" target="_blank" rel="noopener">Open guest check-in</a></p>
+      <div class="qr-display">
+        <div>
+          <div id="check-in-display-link" hidden>
+            <p>Open your phone camera and scan the code.</p>
+            <canvas id="check-in-display-qr" class="join-qr" role="img" aria-label="QR code for the team check-in link"></canvas>
+            <p><a id="check-in-guest-link" target="_blank" rel="noopener">Open guest check-in</a></p>
+          </div>
+          <button id="check-in-fullscreen" type="button" class="small-button">Full screen</button>
+          <p id="check-in-display-status" role="status"></p>
+        </div>
+        <section id="qr-rosters" class="qr-rosters" aria-labelledby="qr-teams-title" hidden>
+          <h2 id="qr-teams-title">Assigned teams</h2>
+          <div id="qr-teams" class="roster-teams"></div>
+        </section>
       </div>
-      <button id="check-in-fullscreen" type="button" class="small-button">Full screen</button>
-      <p id="check-in-display-status" role="status"></p>
     </section>
   </main>
 </body>

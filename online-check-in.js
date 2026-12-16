@@ -14,7 +14,7 @@ async function checkInRequest(room, path = '', { method = 'GET', token, data } =
   return result;
 }
 
-function startOnlineCheckIn(onPlayers) {
+function startOnlineCheckIn(onPlayers, getTeams) {
   const form = document.getElementById('online-check-in-form');
   const password = document.getElementById('check-in-password');
   const link = document.getElementById('online-check-in-link');
@@ -29,6 +29,13 @@ function startOnlineCheckIn(onPlayers) {
   let lastSavedAssignments;
   let closing = false;
   let displayWindow;
+  const displayPage = new URL('check-in-screen.html?v=qr-rosters', location.href);
+
+  function publishTeams(room) {
+    if (displayWindow && !displayWindow.closed) {
+      displayWindow.postMessage({ kind: 'mlgw-qr-rosters', room: room.id, teams: getTeams() }, location.origin);
+    }
+  }
 
   function showRoom(room) {
     credentials = room;
@@ -62,7 +69,10 @@ function startOnlineCheckIn(onPlayers) {
         await checkInRequest(room.id, '/teams', { method: 'POST', token: room.token, data: assignments });
         lastSavedAssignments = serialized;
       }
-      if (credentials === room && !closing) status.textContent = 'Online check-in is open.';
+      if (credentials === room && !closing) {
+        status.textContent = 'Online check-in is open.';
+        publishTeams(room);
+      }
     } catch (error) {
       if (credentials !== room || closing) return;
       if (error.status === 404 || error.status === 403) {
@@ -96,15 +106,21 @@ function startOnlineCheckIn(onPlayers) {
       start.disabled = false;
     }
   });
+  window.addEventListener('message', (event) => {
+    if (!credentials || closing || event.origin !== location.origin || event.data?.kind !== 'mlgw-qr-ready' ||
+        event.data.room !== credentials.id || event.source?.opener !== window ||
+        event.source.location.pathname !== displayPage.pathname) return;
+    displayWindow = event.source;
+    publishTeams(credentials);
+  });
   show.addEventListener('click', () => {
     if (!credentials) return;
     if (displayWindow && !displayWindow.closed) {
       displayWindow.focus();
       return;
     }
-    const display = new URL('check-in-screen.html', location.href);
-    display.hash = credentials.id;
-    displayWindow = window.open(display.href, `mlgw-online-check-in-${credentials.id}`, 'popup');
+    displayPage.hash = credentials.id;
+    displayWindow = window.open(displayPage.href, `mlgw-online-check-in-${credentials.id}`, 'popup');
     if (!displayWindow) status.textContent = 'Allow pop-ups to open the QR display.';
   });
   close.addEventListener('click', async () => {

@@ -20,12 +20,20 @@ document.addEventListener('fullscreenchange', () => {
   fullscreenButton.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
 
+window.addEventListener('message', (event) => {
+  if (event.source !== window.opener || event.origin !== location.origin ||
+      event.data?.kind !== 'mlgw-qr-rosters' || event.data.room !== displayRoom || displayContent.hidden) return;
+  renderCheckInTeams(event.data.teams);
+});
+
 async function checkRoomIsOpen() {
+  window.opener?.postMessage({ kind: 'mlgw-qr-ready', room: displayRoom }, location.origin);
   try {
     await checkInRequest(displayRoom);
   } catch (error) {
     if (error.status === 404) {
       displayContent.hidden = true;
+      renderCheckInTeams([]);
       displayStatus.textContent = 'This check-in has ended. Ask the host for a current QR code.';
       return;
     }

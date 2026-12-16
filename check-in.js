@@ -18,35 +18,6 @@ if (document.body.dataset.checkIn === 'host') {
   const trustedOpener = openerOrigin === location.origin || openerOrigin === 'https://annie-do.github.io';
   const targetOrigin = trustedOpener ? openerOrigin : '*';
   let lastReply = 0;
-  let displayedTeams;
-
-  function renderTeams(teams) {
-    if (!Array.isArray(teams)) return;
-    const snapshot = JSON.stringify(teams);
-    if (displayedTeams === snapshot) return;
-    displayedTeams = snapshot;
-
-    const rosters = document.getElementById('qr-rosters');
-    rosters.hidden = !teams.some(({ players }) => players.length);
-    const cards = teams.map(({ name, players }) => {
-      const card = document.createElement('section');
-      card.className = 'roster-card';
-      const heading = document.createElement('h3');
-      heading.textContent = `${name} · ${players.length}`;
-      card.append(heading);
-      if (players.length) {
-        const list = document.createElement('ul');
-        for (const player of players) {
-          const item = document.createElement('li');
-          item.textContent = player;
-          list.append(item);
-        }
-        card.append(list);
-      }
-      return card;
-    });
-    document.getElementById('qr-teams').replaceChildren(...cards);
-  }
 
   async function pollRoster() {
     try {
@@ -63,7 +34,7 @@ if (document.body.dataset.checkIn === 'host') {
   window.addEventListener('message', async (event) => {
     if (event.source !== window.opener || event.data?.kind !== 'mlgw-check-in-assignments' || event.data.session !== session) return;
     if (trustedOpener && event.origin !== openerOrigin) return;
-    renderTeams(event.data.teams);
+    renderCheckInTeams(event.data.teams);
     try {
       await requestJson('/host/teams', event.data.assignments);
       lastReply = Date.now();

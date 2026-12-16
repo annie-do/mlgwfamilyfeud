@@ -1245,7 +1245,7 @@ if (audienceMode) {
   });
 } else {
   const audienceSession = getAudienceSession();
-  startOnlineCheckIn(syncCheckIns);
+  startOnlineCheckIn(syncCheckIns, rosterByTeam);
   byId('present-roster').addEventListener('click', () => {
     presentedRosterTeam = presentedRosterTeam === viewedRosterTeam ? null : viewedRosterTeam;
     renderTeamRoster();
