@@ -218,6 +218,8 @@ h1 { margin: 5px 0 15px; font-size: clamp(1.04rem, 2.7vw, 1.85rem); line-height:
 .console { max-width: 1140px; margin: 0 auto; padding: 18px 24px 26px; }
 .console-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .console-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+.setup-option { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.setup-option input { width: auto; min-height: 0; margin: 0; }
 .console h2, dialog h2 { margin: 0 0 4px; font-size: 1.12rem; }
 .console-heading p, dialog p { margin: 0; color: var(--muted); font-size: .87rem; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

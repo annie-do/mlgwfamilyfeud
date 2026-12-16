@@ -7,6 +7,7 @@ const fastMoneyQuestionCount = 5;
 const minTeams = 2;
 const maxTeams = 100;
 const defaultCheckInPort = 8766;
+const answerClockOptions = [3, 5, 10];
 const audienceMatch = location.hash.match(/^#audience(?:=([a-z0-9-]+))?$/);
 const audienceMode = Boolean(audienceMatch);
 const saveKey = 'mlgw-family-feud.game.v1';
@@ -124,7 +125,8 @@ function startGame(names, roster = [], clearedCheckIns = []) {
   clearTimeout(strikeTimeout);
   byId('strike-flash').hidden = true;
   const checkInPort = state?.checkInPort ?? defaultCheckInPort;
-  state = { names, scores: names.map(() => 0), roster, clearedCheckIns, checkInPort, playedQuestions: new Set(), questionBankRevision: questionBank.revision };
+  const autoBankPoints = state?.autoBankPoints === true;
+  state = { names, scores: names.map(() => 0), roster, clearedCheckIns, checkInPort, autoBankPoints, playedQuestions: new Set(), questionBankRevision: questionBank.revision };
   startRound(0);
 }
 
@@ -212,7 +214,8 @@ function finishRound(winner) {
   round.phase = 'round-end';
   round.team = winner;
   round.winner = winner;
-  state.scores[winner] += round.pot;
+  round.awardPending = !state.autoBankPoints || !Number.isSafeInteger(state.scores[winner] + round.pot);
+  if (!round.awardPending) state.scores[winner] += round.pot;
   if (!round.tiebreak && round.questionIndex >= 0) state.playedQuestions.add(round.questionIndex);
   playSound('win');
 }
@@ -225,10 +228,11 @@ function answerSeconds(round) {
   return round.phase === 'steal' ? 5 : 3;
 }
 
-function startAnswerClock() {
+function startAnswerClock(duration) {
   const round = state.round;
   if (!roundCanAnswer(round) || (round.clock && !round.clock.paused) || state.bonus) return;
-  const remaining = round.clock?.remaining ?? answerSeconds(round);
+  if (!round.clock && !answerClockOptions.includes(duration)) return;
+  const remaining = round.clock?.remaining ?? duration;
   round.clock = { remaining, deadline: performance.now() + remaining * 1000 };
   answerTimer = setInterval(() => {
     const seconds = Math.max(0, Math.ceil((round.clock.deadline - performance.now()) / 1000));
@@ -326,6 +330,7 @@ function submitRoundAnswer(index) {
 }
 
 function advanceRound() {
+  if (state.round.awardPending) return;
   const next = state.round.index + 1;
   if (next < defaultRoundCount) {
     startRound(next);
@@ -449,9 +454,9 @@ function renderAnswerClock() {
     return;
   }
   const clock = round.clock;
-  const seconds = clock?.remaining ?? answerSeconds(round);
+  const seconds = clock?.remaining;
   const status = clock?.paused ? 'paused' : clock?.deadline ? 'running' : clock ? 'locked' : 'ready';
-  const labels = { paused: `${seconds}s paused`, running: `${seconds}s`, locked: 'Answer given', ready: `${seconds}s` };
+  const labels = { paused: `${seconds}s paused`, running: `${seconds}s`, locked: 'Answer given', ready: 'Clock ready' };
   setStageHtml('answer-clock', `<span class="${status}">${labels[status]}</span>`);
 }
 
@@ -484,6 +489,10 @@ function renderStage() {
 
   const data = roundData();
   const answered = round.phase === 'round-end' || round.phase === 'champion';
+  const { team: pointsTeam, points } = round.award ?? { team: round.winner, points: round.pot };
+  const roundResult = round.awardPending
+    ? `${teamName(round.winner)} wins the round · Points pending`
+    : points === 0 ? 'Round complete · No points awarded' : `${teamName(pointsTeam)} banks ${points} ${points === 1 ? 'point' : 'points'}`;
   const status = {
     buzz: 'Get ready for the face-off',
     'faceoff-first': `${teamName(round.team)} buzzed in`,
@@ -491,7 +500,7 @@ function renderStage() {
     choice: `${teamName(round.team)} can play or pass`,
     play: `${teamName(round.team)} plays the board`,
     steal: `${teamName(round.team)} has one guess to steal`,
-    'round-end': `${teamName(round.winner)} banks ${round.pot} ${round.pot === 1 ? 'point' : 'points'}`,
+    'round-end': roundResult,
     champion: `${teamName(state.champion)} wins the game!`,
   };
   byId('round-label').textContent = round.tiebreak ? 'Sudden death · Top answer' : `Round ${round.index + 1} · ${round.multiplier}× points`;
@@ -564,7 +573,7 @@ function guessForm(bonus = false) {
 function renderHostKey(answers, { selectable = false, revealed = new Set() } = {}) {
   byId('host-key').hidden = answers.length === 0;
   byId('key-instruction').hidden = !selectable;
-  byId('key-instruction').textContent = state.bonus ? 'Click an answer to record it.' : 'Click an answer to flip it and score its points.';
+  byId('key-instruction').textContent = state.bonus ? 'Click an answer to record it.' : 'Click an answer to flip it and add its points to the round pot.';
   byId('key-answers').innerHTML = answers.map(([label, points], index) => {
     const isRevealed = revealed.has(index);
     const entry = `<span class="key-rank">${index + 1}</span><span>${escapeHtml(label)}${isRevealed ? '<small>Revealed</small>' : ''}</span><strong>${points}</strong>`;
@@ -610,6 +619,11 @@ function renderControls() {
         controls = button('Play the board', 'play', 'primary') + opponentsAfter(round.team).map((team) => button(`Pass to ${teamName(team)}`, 'pass', '', team)).join('');
         break;
       case 'round-end': {
+        if (round.awardPending) {
+          instruction = 'Choose who receives the round points and confirm the amount.';
+          controls = button('Award round points', 'award-points', 'primary');
+          break;
+        }
         const next = round.index + 1;
         const label = next < defaultRoundCount ? 'Next round' : leadingTeams().length > 1 ? 'Sudden death' : 'Show winner';
         instruction = 'Review the completed board before continuing.';
@@ -626,7 +640,11 @@ function renderControls() {
         if (round.clock?.paused) {
           instruction = 'The clock paused when the game reloaded. Resume when the team is ready.';
           controls = button(`Resume ${round.clock.remaining}s clock`, 'start-clock', 'primary');
-        } else if (!round.clock) controls = button(`Start ${answerSeconds(round)}s clock`, 'start-clock', 'primary');
+        } else if (!round.clock) {
+          controls = answerClockOptions.map((seconds) => button(
+            `Start ${seconds}s clock`, 'start-clock', seconds === answerSeconds(round) ? 'primary' : '', seconds,
+          )).join('');
+        }
         else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
         controls += button(round.phase === 'play' ? 'Mark strike' : 'Mark miss', 'miss', 'danger');
     }
@@ -671,7 +689,7 @@ function handleControl(event) {
       else submitRoundAnswer(value);
       break;
     case 'miss': submitRoundAnswer(-1); break;
-    case 'start-clock': startAnswerClock(); break;
+    case 'start-clock': startAnswerClock(value); break;
     case 'lock-clock': lockAnswerClock(); break;
     case 'pass':
       round.team = value;
@@ -682,6 +700,7 @@ function handleControl(event) {
       update();
       break;
     case 'advance': advanceRound(); break;
+    case 'award-points': openScoreForm(true); break;
     case 'bonus': openRoundPicker('bonus'); break;
     case 'start-player': beginBonusPlayer(); break;
     case 'skip': submitBonusAnswer(''); break;
@@ -694,14 +713,69 @@ function openSetup() {
   const countField = byId('team-count');
   countField.value = String(state.names.length);
   countField.max = String(maxTeams);
+  byId('auto-bank-points').checked = state.autoBankPoints === true;
   byId('team-name-fields').innerHTML = '';
   syncTeamSetup();
   byId('setup-dialog').showModal();
 }
 
+function openScoreForm(awardRound) {
+  const dialog = byId('score-dialog');
+  const points = byId('score-points');
+  const { round } = state;
+  dialog.dataset.mode = awardRound ? 'award' : 'adjust';
+  byId('score-title').textContent = awardRound ? 'Award round points' : 'Adjust team points';
+  byId('score-help').textContent = awardRound
+    ? 'Choose a team and edit the amount if needed. Enter 0 to end the round without awarding points.'
+    : 'Enter a positive number to add points or a negative number to remove them.';
+  byId('save-score').textContent = awardRound ? 'Confirm round points' : 'Apply adjustment';
+  fillSelect('score-team', state.names, awardRound ? round.winner : round.team ?? 0);
+  points.value = awardRound ? String(round.pot) : '';
+  points.setCustomValidity('');
+  if (awardRound) points.min = '0';
+  else points.removeAttribute('min');
+  dialog.showModal();
+}
+
+function saveScore(event) {
+  event.preventDefault();
+  const dialog = byId('score-dialog');
+  if (!dialog.open) return;
+  const points = byId('score-points');
+  const team = Number(byId('score-team').value);
+  const amount = points.valueAsNumber;
+  const updated = state.scores[team] + amount;
+  const { round } = state;
+  const awardRound = dialog.dataset.mode === 'award';
+  if (awardRound && !round.awardPending) {
+    dialog.close();
+    return;
+  }
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(updated) || updated < 0 || (awardRound ? amount < 0 : amount === 0)) {
+    points.setCustomValidity('Enter a supported whole number that keeps the team score at or above zero.');
+    points.reportValidity();
+    return;
+  }
+  state.scores[team] = updated;
+  if (awardRound) {
+    round.award = { team, points: amount };
+    round.awardPending = false;
+  } else if (round.phase === 'champion' && !state.bonus) {
+    const leaders = leadingTeams();
+    if (leaders.length === 1) state.champion = leaders[0];
+    else {
+      state.champion = null;
+      round.phase = 'round-end';
+    }
+  }
+  dialog.close();
+  update(`${teamName(team)} now has ${updated} ${updated === 1 ? 'point' : 'points'}.`, true);
+}
+
 function minimumTeamCount() {
   const { round, scores, bonus, champion } = state;
   const involved = [round.team, round.playingTeam, round.faceoffLeader, bonus?.team];
+  if (round.award?.points > 0) involved.push(round.award.team);
   if (round.phase === 'champion') involved.push(champion);
   return scores.reduce((minimum, score, team) => score > 0 || involved.includes(team) ? Math.max(minimum, team + 1) : minimum, minTeams);
 }
@@ -903,6 +977,10 @@ function renderBonusQuestionInputs(questionIndexes) {
 
 function openRoundPicker(type) {
   const { round, bonus } = state;
+  if (round.awardPending) {
+    showFeedback('Confirm the round points before choosing another question.');
+    return;
+  }
   const index = selectedRoundIndex();
   const current = index === round.index && !round.tiebreak && round.questionIndex >= 0;
   const multiplier = current ? round.multiplier : Math.min(index + 1, 3);
@@ -1047,6 +1125,9 @@ if (audienceMode) {
     else submitRoundAnswer(matchAnswer(roundData().answers, guess));
   });
   byId('settings').addEventListener('click', openSetup);
+  byId('adjust-score').addEventListener('click', () => openScoreForm(false));
+  byId('score-form').addEventListener('submit', saveScore);
+  byId('score-form').addEventListener('input', () => byId('score-points').setCustomValidity(''));
   byId('team-count').addEventListener('input', syncTeamSetup);
   byId('round-picker').addEventListener('click', () => openRoundPicker());
   byId('round-type').addEventListener('change', syncRoundPicker);
@@ -1162,6 +1243,7 @@ if (audienceMode) {
     const countChanged = state.names.length !== names.length;
     state.scores = names.map((_, team) => state.scores[team] ?? 0);
     state.names = names;
+    state.autoBankPoints = byId('auto-bank-points').checked;
     if (countChanged) rebalanceRoster();
     state.round.faceoffQueue = state.round.faceoffQueue.filter((team) => team < names.length);
     state.round.stealQueue = state.round.stealQueue.filter((team) => team < names.length);

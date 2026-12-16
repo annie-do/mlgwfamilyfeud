@@ -15,7 +15,7 @@ The host page saves your game automatically as JSON in the browser’s local sto
 
 ## Set up the two screens
 
-- **Host.** Keep the original window open on your laptop. Click the answer text in the host answer key to flip the tile and score it. For automatic matching, open **Type a guess** below the answer key. Sound plays from this window.
+- **Host.** Keep the original window open on your laptop. Click an answer in the host key to reveal it and add its points to the round pot. For automatic matching, open **Type a guess** below the answer key. Sound plays from this window.
 - **Audience.** Click **Audience screen** to open a separate window. Move it to an extended monitor or projector and press **F** in that window for full screen. The audience sees the questions, revealed answers, strikes, and scores as you update them. For a video call, share just this window.
 
 ## Check players in over the internet
@@ -71,9 +71,9 @@ If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run 
 ## Host a round
 
 1. Choose the team that buzzed first. Click the matching answer in the **Host answer key**, or mark a miss. Unless a team finds the top answer, each opponent gets one chance in turn to beat the best answer. If no team finds an answer, repeat the face-off.
-2. Click **Start 3s clock** when a contestant is ready to answer. Click the matching answer as soon as they speak, or click **Answer given** to stop the clock while you look for their response. An expired clock counts as a miss. Face-off and main-round answer times follow the [published Family Feud Live rules](https://familyfeudlive.com/rules2019_03.pdf#page=7).
-3. The face-off winner chooses to play or pass to another team. Correct answers add to the round pot. Each main-round miss adds a red X under the playing team’s score. After three strikes, each opponent gets one guess to steal in scoreboard order, starting with the team after the playing team. Let each team confer, then click **Start 5s clock** for their final answer. The first correct steal wins the pot and adds the points for that answer. If every opponent misses, the playing team banks the pot.
-4. The round winner banks the pot. The default sequence uses single, double, and triple points. If teams tie for the lead after three rounds, only those teams play sudden death. The first team to find the top answer gets the deciding point.
+2. Choose **Start 3s clock**, **Start 5s clock**, or **Start 10s clock** when a contestant is ready. Click the matching answer as soon as they speak, or click **Answer given** to stop the clock while you look for their response. An expired clock counts as a miss.
+3. The face-off winner chooses to play or pass to another team. Correct answers add to the round pot. Each main-round miss adds a red X under the playing team’s score. After three strikes, each opponent gets one guess to steal in scoreboard order, starting with the team after the playing team. The first correct steal wins the pot and adds the points for that answer. If every opponent misses, the playing team wins the pot.
+4. Select **Award round points** to confirm the team and amount. It starts with the winner and the round pot, and the host can change either or enter zero. Use **Adjust points** to add or subtract points from any team. For automatic scoring, turn on **Automatically award round points** in **Setup**. If teams tie for the lead after three rounds, those teams play sudden death for a deciding point.
 5. In **Fast Money**, read the first question before starting each clock. Player one gets 20 seconds for all five questions. Player two gets 25 seconds for the same five questions and must replace duplicate answers. Both sets of answers appear when player two finishes. The team needs 200 combined points to win the bonus. [Family Feud Live Fast Money rules](https://familyfeudlive.com/rules2019_03.pdf#page=9).
 
 The **MLGW Employee Edition** Fast Money preset scores the one provided top answer for each of its five questions. Those answers are worth up to 205 points combined. To play with more scoring answers per question, use **Pick five questions** and select regular boards from the pool.
