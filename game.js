@@ -4,6 +4,7 @@ const questionPool = [...new Set([...questionBank.rounds, ...questionBank.bonusS
 const defaultRoundCount = Math.min(3, questionBank.rounds.length);
 const customBonusSet = questionBank.bonusSets.length;
 const fastMoneyQuestionCount = 5;
+const fastMoneyGoal = 200;
 const minTeams = 2;
 const maxTeams = 100;
 const defaultCheckInPort = 8766;
@@ -436,7 +437,7 @@ function finishBonusPlayer() {
     bonus.remaining = 25;
   } else {
     bonus.phase = 'result';
-    if (bonusScore() >= 200) playSound('win');
+    if (bonusScore() >= fastMoneyGoal) playSound('win');
   }
   update();
 }
@@ -557,7 +558,7 @@ function renderScoreboard() {
   });
   const potLabel = bonus ? 'Bonus goal' : round.tiebreak ? 'Tie-break' : 'Round pot';
   const multiTeam = teams.length > minTeams;
-  const pot = `<div class="score-card pot${multiTeam ? ' wide-pot' : ''}"><span>${potLabel}</span><strong>${bonus ? 200 : round.pot}</strong></div>`;
+  const pot = `<div class="score-card pot${multiTeam ? ' wide-pot' : ''}"><span>${potLabel}</span><strong>${bonus ? fastMoneyGoal : round.pot}</strong></div>`;
   setStageHtml('scoreboard', multiTeam
     ? `<div class="team-cards" style="--team-columns: ${Math.min(teams.length, 6)}">${teams.join('')}</div>${pot}`
     : `${teams[0]}${pot}${teams[1]}`);
@@ -615,13 +616,13 @@ function renderBonusStage() {
   byId('round-label').textContent = 'Fast Money';
   if (bonus.phase === 'result') {
     const score = bonusScore();
-    byId('question').textContent = `${score} points · ${score >= 200 ? 'Bonus won!' : 'Bonus complete'}`;
+    byId('question').textContent = `${score} points · ${score >= fastMoneyGoal ? 'Bonus won!' : 'Bonus complete'}`;
     const results = bonus.questions.map((_, index) => bonus.answers.map((entries) => {
       const response = entries[index];
       return `<div class="bonus-row"><span>${escapeHtml(response.answer || 'Passed')}</span><strong>${bonusPoints(index, response)}</strong></div>`;
     }).join('')).join('');
     setStageHtml('answers', `<div class="bonus-column-label">Player 1</div><div class="bonus-column-label">Player 2</div>${results}`);
-    byId('stage-status').textContent = `${teamName(bonus.team)} · ${score} of 200 points`;
+    byId('stage-status').textContent = `${teamName(bonus.team)} · ${score} of ${fastMoneyGoal} points`;
     return;
   }
 
@@ -629,7 +630,7 @@ function renderBonusStage() {
   byId('question').textContent = bonus.questions[index].question;
   setStageHtml('answers', `<div class="bonus-clock"><strong id="bonus-time">${bonus.remaining}s</strong><span>${bonus.phase === 'ready' ? `${bonus.questions.length} questions` : `Question ${index + 1} of ${bonus.questions.length}`}</span></div>`);
   const status = bonus.phase === 'ready' ? ' · Get ready' : bonus.phase === 'paused' ? ' · Clock paused' : '';
-  byId('stage-status').textContent = `${teamName(bonus.team)} · Player ${bonus.player + 1}${status}`;
+  byId('stage-status').textContent = `${teamName(bonus.team)} · Player ${bonus.player + 1}${status} · ${fastMoneyGoal} or more points to win`;
 }
 
 function setStageHtml(id, html) {
