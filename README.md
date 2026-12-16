@@ -38,6 +38,8 @@ GitHub Pages serves the game. The Python helper processes guest check-ins on the
 4. On the host laptop, open the [GitHub Pages game](https://annie-do.github.io/mlgwfamilyfeud/) or [the game served by the helper](http://127.0.0.1:8766/index.html). Choose **Team check-in → Open QR screen**. Keep the game, QR window, helper, and tunnel open. Once the screen says **Phone check-in is open**, scan it with a phone on mobile data and confirm that the submitted name gets a team and appears in the host roster.
 5. Press **Ctrl+C** in both terminals when check-in is over. The next session gets a new QR link. The public link only gives guests access to the join form and their own assignment. Use port `8767` for the tunnel and leave **Helper port** in the game set to `8766`.
 
+If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run the host laptop on a network that allows the tunnel, such as an approved mobile hotspot. Guests can still use their own internet connections.
+
 ## Check players in on the same Wi-Fi and balance the teams
 
 1. Open **Team check-in** to add players and see the rosters. Phone check-ins join a smallest team. For manual entries, choose **Smallest team** or a specific team. Use **Edit** beside a player to correct their name, move them to another team, or remove them. Use **Shuffle players** to randomly reassign everyone while keeping team sizes as even as possible. The roster autosaves with the game.
