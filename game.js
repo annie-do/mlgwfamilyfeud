@@ -296,6 +296,19 @@ function settleFaceoff(round) {
   return '';
 }
 
+function startBoardPlay(team) {
+  const { round } = state;
+  if (round.tiebreak || !['faceoff-first', 'faceoff-second', 'choice', 'play'].includes(round.phase)) return;
+  clearInterval(answerTimer);
+  round.clock = null;
+  round.team = team;
+  round.playingTeam = team;
+  round.faceoffQueue = [];
+  round.phase = 'play';
+  playSound('buzz');
+  update();
+}
+
 function submitRoundAnswer(index) {
   const round = state.round;
   if (!roundCanAnswer(round)) return;
@@ -504,6 +517,10 @@ function selectScoreCardTeam(team) {
     return;
   }
   if (round.team === team && roundCanAnswer(round)) return;
+  if (round.phase === 'choice' || round.phase === 'play') {
+    startBoardPlay(team);
+    return;
+  }
   clearInterval(answerTimer);
   round.clock = null;
   round.team = team;
@@ -519,11 +536,6 @@ function selectScoreCardTeam(team) {
     }
     case 'faceoff-pick':
       round.phase = 'faceoff-second';
-      break;
-    case 'choice':
-    case 'play':
-      round.playingTeam = team;
-      round.phase = 'play';
       break;
     case 'steal-pick':
       round.phase = 'steal';
@@ -646,6 +658,11 @@ function guessForm(bonus = false) {
   return `<form class="guess-form" id="guess-form"><input id="guess" aria-label="Contestant answer" placeholder="Type the contestant’s answer" autocomplete="off" maxlength="100" required><button type="submit" class="primary">${bonus ? 'Record answer' : 'Check answer'}</button></form>`;
 }
 
+function playOrPassButtons(team) {
+  return button('Play the board', 'play', 'primary') +
+    opponentsAfter(team).map((opponent) => button(`Pass to ${teamName(opponent)}`, 'pass', '', opponent)).join('');
+}
+
 function renderHostKey(answers, { selectable = false, revealed = new Set() } = {}) {
   byId('host-key').hidden = answers.length === 0;
   byId('key-instruction').hidden = !selectable;
@@ -700,7 +717,7 @@ function renderControls() {
         break;
       case 'choice':
         instruction = `Ask ${teamName(round.team)} whether they want to play or pass the board.`;
-        controls = button('Play the board', 'play', 'primary') + opponentsAfter(round.team).map((team) => button(`Pass to ${teamName(team)}`, 'pass', '', team)).join('');
+        controls = playOrPassButtons(round.team);
         break;
       case 'round-end': {
         if (round.awardPending) {
@@ -730,6 +747,10 @@ function renderControls() {
           )).join('');
         } else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
         controls += button(round.phase === 'play' ? 'Mark strike' : 'Mark miss', 'miss', 'danger');
+        if (!round.tiebreak && (round.phase === 'faceoff-first' || round.phase === 'faceoff-second')) {
+          if (!round.clock) instruction = `Let ${teamName(round.team)} play or pass, or start a clock to continue the face-off.`;
+          controls = playOrPassButtons(round.team) + controls;
+        }
     }
     if (!roundHasEnded(round) && round.pot > 0) controls += button('Award round pot', 'award-points');
   }
@@ -777,10 +798,10 @@ function handleControl(event) {
     case 'start-clock': startAnswerClock(value); break;
     case 'lock-clock': lockAnswerClock(); break;
     case 'pass':
-      selectScoreCardTeam(value);
+      startBoardPlay(value);
       break;
     case 'play':
-      selectScoreCardTeam(round.team);
+      startBoardPlay(round.team);
       break;
     case 'advance': advanceRound(); break;
     case 'award-points': openScoreForm(true); break;
