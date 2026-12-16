@@ -1,0 +1,61 @@
+# MLGW Family Feud
+
+A host-led survey game with a lighted answer board, face-offs, strikes, steals, and a timed bonus round. The MLGW Employee Edition includes 20 six-answer boards across All About MLGW, MLGW Workplace Humor, IT, ERP and GIS, Memphis and Utilities, and the Employee Holiday Party. Each regular board totals 100 simulated survey points.
+
+## Start a game
+
+1. Open the [GitHub Pages game](https://annie-do.github.io/mlgwfamilyfeud/) or open `index.html` locally in a current browser.
+2. In **Setup**, enter the **Number of teams**, from 2 to 100. The host page creates that many team name fields. New teams start at zero. Changing the count keeps all players and moves only the players needed to rebalance. Reducing the count removes teams from the end of the list. Reset before removing a team with banked points or a current turn.
+3. Click **Choose question** to select any prompt in the **Question pool** and choose the round type. Pick single, double, triple, or a custom multiplier. Use **Edit answer points** to change the board values. In **Fast Money**, pick a preset or select **Pick five questions** to build a set from the same pool.
+4. Use **Reset game** to clear scores, strikes, answers, and timers and return to the first board with the same team names.
+
+## Resume a saved game
+
+The host page saves your game automatically as JSON in the browser’s local storage. Reopen the same game URL in the same browser profile to restore teams, scores, strikes, revealed answers, and Fast Money progress. Local-file saves and GitHub Pages saves are stored separately. Running clocks return paused at the last displayed second. Click **Resume clock** when the contestants are ready. An audience window left open during a host refresh reconnects automatically.
+
+## Set up the two screens
+
+- **Host.** Keep the original window open on your laptop. Click the answer text in the host answer key to flip the tile and score it. For automatic matching, open **Type a guess** below the answer key. Sound plays from this window.
+- **Audience.** Click **Audience screen** to open a separate window. Move it to an extended monitor or projector and press **F** in that window for full screen. The audience sees the questions, revealed answers, strikes, and scores as you update them. For a video call, share just this window.
+
+## Check players in over the internet
+
+GitHub Pages serves the game. The Python helper processes guest check-ins on the host laptop, and a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) gives guests an HTTPS link that works on mobile data or another Wi-Fi network.
+
+1. Download or clone this repository onto the host laptop, then [install cloudflared](https://developers.cloudflare.com/tunnel/downloads/). Open two terminals in the game folder.
+2. Start the tunnel in the first terminal and copy the HTTPS address ending in `.trycloudflare.com`.
+
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:8767
+   ```
+
+3. In the second terminal, start the helper with the address from the first terminal.
+
+   ```powershell
+   python check_in.py --public-url https://YOUR-TUNNEL.trycloudflare.com
+   ```
+
+4. On the host laptop, open the [GitHub Pages game](https://annie-do.github.io/mlgwfamilyfeud/) or [the game served by the helper](http://127.0.0.1:8766/index.html). Choose **Team check-in → Open QR screen**. Keep the game, QR window, helper, and tunnel open. Once the screen says **Phone check-in is open**, scan it with a phone on mobile data and confirm that the submitted name gets a team and appears in the host roster.
+5. Press **Ctrl+C** in both terminals when check-in is over. The next session gets a new QR link. The public link only gives guests access to the join form and their own assignment. Use port `8767` for the tunnel and leave **Helper port** in the game set to `8766`.
+
+## Check players in on the same Wi-Fi and balance the teams
+
+1. Open **Team check-in** to add players and see the rosters. Phone check-ins join a smallest team. For manual entries, choose **Smallest team** or a specific team. Use **Edit** beside a player to correct their name, move them to another team, or remove them. Use **Shuffle players** to randomly reassign everyone while keeping team sizes as even as possible. The roster autosaves with the game.
+2. For phone check-in, run `python check_in.py` from the game folder on the host laptop. The helper uses port `8766` by default, and `http://127.0.0.1:8766/` previews the QR page. To connect team assignments, open **Team check-in → Open QR screen** from the game, move that window to the projector, and press **F** there for full screen. Keep the original game window open.
+3. Guests on the same Wi-Fi scan the code, enter their names, and get their team on their phones. The QR screen shows the full rosters. On the game board, click a team’s player count to open its member grid. The host can click **Show on audience screen** to project that roster. Check-in uses the host laptop and Python’s standard library. Guest Wi-Fi must allow phones to reach the laptop.
+4. If the QR screen lists the wrong network address, restart the helper with `python check_in.py --address YOUR_WIFI_IPV4`. To end phone check-in, press **Ctrl+C** in the terminal. The host roster remains available.
+5. If port `8766` is in use, run `python check_in.py --port 8787` and set **Team check-in → Local connection settings → Helper port** to `8787`.
+
+## Host a round
+
+1. Choose the team that buzzed first. Click the matching answer in the **Host answer key**, or mark a miss. Unless a team finds the top answer, each opponent gets one chance in turn to beat the best answer. If no team finds an answer, repeat the face-off.
+2. Click **Start 3s clock** when a contestant is ready to answer. Click the matching answer as soon as they speak, or click **Answer given** to stop the clock while you look for their response. An expired clock counts as a miss. Face-off and main-round answer times follow the [published Family Feud Live rules](https://familyfeudlive.com/rules2019_03.pdf#page=7).
+3. The face-off winner chooses to play or pass to another team. Correct answers add to the round pot. Each main-round miss adds a red X under the playing team’s score. After three strikes, each opponent gets one guess to steal in scoreboard order, starting with the team after the playing team. Let each team confer, then click **Start 5s clock** for their final answer. The first correct steal wins the pot and adds the points for that answer. If every opponent misses, the playing team banks the pot.
+4. The round winner banks the pot. The default sequence uses single, double, and triple points. If teams tie for the lead after three rounds, only those teams play sudden death. The first team to find the top answer gets the deciding point.
+5. In **Fast Money**, read the first question before starting each clock. Player one gets 20 seconds for all five questions. Player two gets 25 seconds for the same five questions and must replace duplicate answers. Both sets of answers appear when player two finishes. The team needs 200 combined points to win the bonus. [Family Feud Live Fast Money rules](https://familyfeudlive.com/rules2019_03.pdf#page=9).
+
+The **MLGW Employee Edition** Fast Money preset scores the one provided top answer for each of its five questions. Those answers are worth up to 205 points combined. To play with more scoring answers per question, use **Pick five questions** and select regular boards from the pool.
+
+## Edit the questions
+
+Edit `questions.js` and reload the browser. Each question has a ranked list of entries shaped like `['Barbecue', 30, ['bbq', 'barbeque']]`. Put the top answer first. Each entry contains the display label, point value, and optional accepted wordings. The host key lets you manually accept a wording that isn’t listed. An in-progress board keeps its saved answers. Your edits take effect when you start a new board.

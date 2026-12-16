@@ -1,0 +1,1203 @@
+const byId = (id) => document.getElementById(id);
+const stageIds = ['scoreboard', 'round-label', 'answer-clock', 'question', 'answers', 'stage-status'];
+const questionPool = [...new Set([...questionBank.rounds, ...questionBank.bonusSets.flatMap(({ questions }) => questions), questionBank.tiebreaker])];
+const defaultRoundCount = Math.min(3, questionBank.rounds.length);
+const customBonusSet = questionBank.bonusSets.length;
+const fastMoneyQuestionCount = 5;
+const minTeams = 2;
+const maxTeams = 100;
+const defaultCheckInPort = 8766;
+const audienceMatch = location.hash.match(/^#audience(?:=([a-z0-9-]+))?$/);
+const audienceMode = Boolean(audienceMatch);
+const saveKey = 'mlgw-family-feud.game.v1';
+let audienceWindow;
+let audienceConnected = false;
+let checkInWindow;
+let editingPlayer;
+let viewedRosterTeam = null;
+let presentedRosterTeam = null;
+let audienceRosters = [];
+let state;
+let audioContext;
+let soundEnabled = true;
+let strikeTimeout;
+let answerTimer;
+let bonusTimer;
+let feedback = '';
+
+function escapeHtml(value) {
+  const node = document.createElement('span');
+  node.textContent = value;
+  return node.innerHTML;
+}
+
+function normalize(value) {
+  return value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function matchAnswer(answers, guess) {
+  const normalized = normalize(guess);
+  return answers.findIndex(([label, , aliases = []]) => [label, ...aliases].some((item) => normalize(item) === normalized));
+}
+
+function saveGame() {
+  const { playedQuestions, round } = state;
+  const typedOpen = byId('typed-entry').open;
+  const snapshot = {
+    ...state,
+    playedQuestions: [...playedQuestions],
+    round: { ...round, revealed: [...round.revealed] },
+    soundEnabled,
+    typedOpen,
+    draft: typedOpen ? byId('guess')?.value : '',
+  };
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(snapshot));
+    byId('storage-status').hidden = true;
+  } catch {
+    const status = byId('storage-status');
+    if (status.hidden) {
+      status.textContent = 'Browser storage is unavailable. Keep this page open to retain the game.';
+      status.hidden = false;
+    }
+  }
+}
+
+function restoreGame() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(saveKey));
+  } catch {
+    return false;
+  }
+  if (!saved || !Array.isArray(saved.names) || saved.names.length < minTeams || saved.names.length > maxTeams || !Array.isArray(saved.scores) ||
+      (saved.scores.length !== saved.names.length && saved.scores.length !== minTeams) ||
+      !Array.isArray(saved.playedQuestions) || !Array.isArray(saved.round?.revealed) || !Array.isArray(saved.round?.question?.answers) ||
+      (saved.bonus && (!Array.isArray(saved.bonus.questions) || !Array.isArray(saved.bonus.answers)))) return false;
+
+  const { round, playedQuestions, typedOpen, draft, soundEnabled: savedSound, ...game } = saved;
+  round.revealed = new Set(round.revealed);
+  // Earlier saves only made room for one opponent in the face-off and steal.
+  if (!Array.isArray(round.faceoffQueue)) {
+    round.faceoffQueue = round.phase === 'faceoff-first' ? [1 - round.team] : [];
+    round.faceoffLeader = round.highest >= 0 ? round.firstTeam : null;
+  }
+  round.stealQueue ??= [];
+  if (round.clock?.deadline) {
+    round.clock.deadline = null;
+    round.clock.paused = true;
+  }
+  if (game.bonus?.phase === 'running') {
+    game.bonus.phase = 'paused';
+    game.bonus.deadline = null;
+  }
+  state = { ...game, round, playedQuestions: new Set(playedQuestions), scores: game.names.map((_, team) => game.scores[team] ?? 0), roster: Array.isArray(game.roster) ? game.roster : [] };
+  state.roster.forEach((player, index) => {
+    if (!Number.isInteger(player.team) || player.team < 0 || player.team >= state.names.length) player.team = index % state.names.length;
+  });
+  state.clearedCheckIns ??= [];
+  state.checkInPort ??= defaultCheckInPort;
+  if (state.questionBankRevision !== questionBank.revision) {
+    state.questionBankRevision = questionBank.revision;
+    state.playedQuestions.clear();
+    round.questionIndex = questionPool.findIndex(({ question }) => question === round.question.question);
+    if (state.bonus) {
+      state.bonus.setIndex = 0;
+      state.bonus.questionIndexes = null;
+    } else if (round.phase === 'buzz' && round.questionIndex < 0) {
+      round.questionIndex = defaultQuestionIndex(round.index);
+      round.question = round.tiebreak ? questionBank.tiebreaker : questionPool[round.questionIndex];
+      round.answerPoints = undefined;
+    }
+  }
+  soundEnabled = savedSound !== false;
+  renderSoundSetting();
+  byId('typed-entry').open = Boolean(typedOpen);
+  renderStage();
+  renderControls();
+  if (byId('guess') && typeof draft === 'string') byId('guess').value = draft;
+  saveGame();
+  return true;
+}
+
+function startGame(names, roster = [], clearedCheckIns = []) {
+  clearTimeout(strikeTimeout);
+  byId('strike-flash').hidden = true;
+  const checkInPort = state?.checkInPort ?? defaultCheckInPort;
+  state = { names, scores: names.map(() => 0), roster, clearedCheckIns, checkInPort, playedQuestions: new Set(), questionBankRevision: questionBank.revision };
+  startRound(0);
+}
+
+function defaultQuestionIndex(index) {
+  const preferred = index % questionBank.rounds.length;
+  if (!state.playedQuestions.has(preferred)) return preferred;
+  const unplayed = questionBank.rounds.findIndex((_, candidate) => !state.playedQuestions.has(candidate));
+  return unplayed >= 0 ? unplayed : preferred;
+}
+
+function startRound(index, { questionIndex = defaultQuestionIndex(index), multiplier = Math.min(index + 1, 3), tiebreak = false, answerPoints } = {}) {
+  clearInterval(answerTimer);
+  clearInterval(bonusTimer);
+  state.bonus = null;
+  const source = tiebreak ? questionBank.tiebreaker : questionPool[questionIndex];
+  const question = answerPoints ? {
+    ...source,
+    answers: source.answers.map(([label, , aliases], rank) => [label, answerPoints[rank], aliases ?? []]).sort((a, b) => b[1] - a[1]),
+  } : source;
+  state.round = {
+    index, questionIndex, question, answerPoints, multiplier, tiebreak, phase: 'buzz', team: null, playingTeam: null,
+    highest: -1, faceoffLeader: null, faceoffQueue: [], stealQueue: [], strikes: 0, revealed: new Set(), pot: 0, winner: null, clock: null,
+  };
+  update();
+}
+
+function roundData() {
+  return state.round.question;
+}
+
+function teamName(team) {
+  return state.names[team];
+}
+
+function opponentsAfter(team) {
+  return Array.from({ length: state.names.length - 1 }, (_, index) => (team + index + 1) % state.names.length);
+}
+
+function leadingTeams() {
+  const high = Math.max(...state.scores);
+  return state.scores.flatMap((score, team) => score === high ? [team] : []);
+}
+
+function faceoffTeams() {
+  return state.round.tiebreak ? leadingTeams() : state.names.map((_, team) => team);
+}
+
+function playSound(kind) {
+  if (!soundEnabled || !window.AudioContext) return;
+  try {
+    audioContext ??= new AudioContext();
+    audioContext.resume().catch(() => {});
+    const notes = { buzz: [220, 294], correct: [523, 659, 784], strike: [145, 110], win: [392, 523, 659, 784, 1047] }[kind];
+    const now = audioContext.currentTime;
+    notes.forEach((pitch, index) => {
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      const start = now + index * .09;
+      oscillator.type = kind === 'strike' ? 'sawtooth' : 'triangle';
+      oscillator.frequency.value = pitch;
+      gain.gain.setValueAtTime(.001, start);
+      gain.gain.exponentialRampToValueAtTime(.09, start + .012);
+      gain.gain.exponentialRampToValueAtTime(.001, start + .18);
+      oscillator.connect(gain).connect(audioContext.destination);
+      oscillator.start(start);
+      oscillator.stop(start + .19);
+    });
+  } catch {
+    // The board remains playable when audio is unavailable.
+  }
+}
+
+function flashStrike(send = true) {
+  const flash = byId('strike-flash');
+  flash.hidden = false;
+  clearTimeout(strikeTimeout);
+  strikeTimeout = setTimeout(() => { flash.hidden = true; }, 460);
+  if (send && audienceWindow && !audienceWindow.closed) {
+    audienceWindow.postMessage({ kind: 'showdown-strike' }, '*');
+  }
+}
+
+function finishRound(winner) {
+  const round = state.round;
+  round.phase = 'round-end';
+  round.team = winner;
+  round.winner = winner;
+  state.scores[winner] += round.pot;
+  if (!round.tiebreak && round.questionIndex >= 0) state.playedQuestions.add(round.questionIndex);
+  playSound('win');
+}
+
+function roundCanAnswer(round) {
+  return ['faceoff-first', 'faceoff-second', 'play', 'steal'].includes(round.phase);
+}
+
+function answerSeconds(round) {
+  return round.phase === 'steal' ? 5 : 3;
+}
+
+function startAnswerClock() {
+  const round = state.round;
+  if (!roundCanAnswer(round) || (round.clock && !round.clock.paused) || state.bonus) return;
+  const remaining = round.clock?.remaining ?? answerSeconds(round);
+  round.clock = { remaining, deadline: performance.now() + remaining * 1000 };
+  answerTimer = setInterval(() => {
+    const seconds = Math.max(0, Math.ceil((round.clock.deadline - performance.now()) / 1000));
+    if (!seconds) {
+      submitRoundAnswer(-1);
+    } else if (round.clock.remaining !== seconds) {
+      round.clock.remaining = seconds;
+      renderAnswerClock();
+      publishStage();
+      saveGame();
+    }
+  }, 50);
+  update('', true);
+}
+
+function lockAnswerClock() {
+  const { clock } = state.round;
+  if (!clock?.deadline) return;
+  const remaining = Math.max(0, Math.ceil((clock.deadline - performance.now()) / 1000));
+  if (!remaining) {
+    submitRoundAnswer(-1);
+    return;
+  }
+  clearInterval(answerTimer);
+  clock.deadline = null;
+  clock.remaining = remaining;
+  update('', true);
+}
+
+function submitRoundAnswer(index) {
+  const round = state.round;
+  if (!roundCanAnswer(round)) return;
+  const expired = round.clock?.deadline != null && performance.now() >= round.clock.deadline;
+  if (expired) index = -1;
+  if (round.revealed.has(index)) {
+    showFeedback('That answer is already on the board. Try another.');
+    byId('guess')?.select();
+    return;
+  }
+  clearInterval(answerTimer);
+  round.clock = null;
+  const message = expired ? 'Time expired.' : '';
+
+  const answers = roundData().answers;
+  if (index >= 0 && (!round.tiebreak || index === 0)) {
+    round.revealed.add(index);
+    round.pot += round.tiebreak ? 1 : answers[index][1] * round.multiplier;
+    playSound('correct');
+    if (round.tiebreak || round.revealed.size === answers.length) {
+      finishRound(round.team);
+      update();
+      return;
+    }
+  } else {
+    index = -1;
+    playSound('strike');
+    flashStrike();
+  }
+
+  switch (round.phase) {
+    case 'faceoff-first':
+    case 'faceoff-second':
+      if (index >= 0 && (round.highest < 0 || index < round.highest)) {
+        round.highest = index;
+        round.faceoffLeader = round.team;
+      }
+      if (index !== 0 && round.faceoffQueue.length) {
+        round.team = round.faceoffQueue.shift();
+        round.phase = 'faceoff-second';
+        break;
+      }
+      if (round.faceoffLeader === null) {
+        round.team = null;
+        round.phase = 'buzz';
+        update('No team found an answer. Start a new face-off.');
+        return;
+      }
+      round.team = round.faceoffLeader;
+      round.phase = 'choice';
+      break;
+    case 'play':
+      if (index < 0) round.strikes += 1;
+      if (round.strikes === 3) {
+        round.stealQueue = opponentsAfter(round.playingTeam);
+        round.team = round.stealQueue.shift();
+        round.phase = 'steal';
+      }
+      break;
+    case 'steal':
+      if (index < 0 && round.stealQueue.length) round.team = round.stealQueue.shift();
+      else finishRound(index < 0 ? round.playingTeam : round.team);
+      break;
+  }
+  update(message);
+}
+
+function advanceRound() {
+  const next = state.round.index + 1;
+  if (next < defaultRoundCount) {
+    startRound(next);
+    return;
+  }
+  const leaders = leadingTeams();
+  if (leaders.length > 1) {
+    startRound(next, { tiebreak: true });
+    return;
+  }
+  state.champion = leaders[0];
+  state.round.phase = 'champion';
+  update();
+}
+
+function prepareBonus(team = state.champion, setIndex = 0, questionIndexes = null) {
+  clearInterval(answerTimer);
+  clearInterval(bonusTimer);
+  state.round.clock = null;
+  const questions = questionIndexes ? questionIndexes.map((index) => questionPool[index]) : questionBank.bonusSets[setIndex].questions;
+  state.bonus = { team, setIndex, questionIndexes, questions, player: 0, answers: [[], []], phase: 'ready', remaining: 20 };
+  update();
+}
+
+function beginBonusPlayer() {
+  const bonus = state.bonus;
+  bonus.phase = 'running';
+  bonus.deadline = performance.now() + bonus.remaining * 1000;
+  bonusTimer = setInterval(() => {
+    if (!syncBonusClock()) return;
+    const timer = byId('bonus-time');
+    if (timer.textContent !== `${bonus.remaining}s`) {
+      timer.textContent = `${bonus.remaining}s`;
+      publishStage();
+      saveGame();
+    }
+  }, 100);
+  playSound('buzz');
+  update('', true);
+}
+
+function syncBonusClock() {
+  const bonus = state.bonus;
+  bonus.remaining = Math.max(0, Math.ceil((bonus.deadline - performance.now()) / 1000));
+  if (bonus.remaining > 0) return true;
+  playSound('strike');
+  finishBonusPlayer();
+  return false;
+}
+
+function finishBonusPlayer() {
+  clearInterval(bonusTimer);
+  const bonus = state.bonus;
+  const current = bonus.answers[bonus.player];
+  while (current.length < bonus.questions.length) current.push({ answer: '', index: -1 });
+  if (bonus.player === 0) {
+    bonus.player = 1;
+    bonus.phase = 'ready';
+    bonus.remaining = 25;
+  } else {
+    bonus.phase = 'result';
+    if (bonusScore() >= 200) playSound('win');
+  }
+  update();
+}
+
+function submitBonusAnswer(guess, acceptedIndex) {
+  const bonus = state.bonus;
+  if (bonus.phase !== 'running' || !syncBonusClock()) return;
+  const current = bonus.answers[bonus.player];
+  const questionIndex = current.length;
+  const { answers } = bonus.questions[questionIndex];
+  const index = acceptedIndex ?? matchAnswer(answers, guess);
+  const answer = index >= 0 ? answers[index][0] : guess;
+  const earlier = bonus.answers[0][questionIndex];
+  if (bonus.player === 1 && earlier.answer && answer && ((index >= 0 && earlier.index === index) || normalize(earlier.answer) === normalize(answer))) {
+    showFeedback('Duplicate answer. Ask for another guess.');
+    playSound('buzz');
+    byId('guess')?.select();
+    return;
+  }
+  current.push({ answer, index });
+  if (current.length === bonus.questions.length) finishBonusPlayer();
+  else update();
+}
+
+function bonusPoints(questionIndex, response) {
+  return state.bonus.questions[questionIndex].answers[response.index]?.[1] ?? 0;
+}
+
+function bonusScore() {
+  return state.bonus.answers.reduce((total, entries) => total + entries.reduce((sum, entry, index) => sum + bonusPoints(index, entry), 0), 0);
+}
+
+function showFeedback(message) {
+  feedback = message;
+  byId('host-feedback').textContent = message;
+}
+
+function update(message = '', keepGuess = false) {
+  const draft = keepGuess ? byId('guess')?.value : undefined;
+  feedback = message;
+  renderStage();
+  renderControls();
+  if (draft !== undefined && byId('guess')) byId('guess').value = draft;
+  publishStage();
+  saveGame();
+}
+
+function strikeMarks(count) {
+  const marks = Array.from({ length: 3 }, (_, index) =>
+    index < count ? '<span class="strike on">✕</span>' : '<span class="strike"></span>'
+  ).join('');
+  return `<div class="strikes" role="img" aria-label="${count} of 3 strikes">${marks}</div>`;
+}
+
+function renderAnswerClock() {
+  const { round, bonus } = state;
+  if (bonus || !roundCanAnswer(round)) {
+    setStageHtml('answer-clock', '');
+    return;
+  }
+  const clock = round.clock;
+  const seconds = clock?.remaining ?? answerSeconds(round);
+  const status = clock?.paused ? 'paused' : clock?.deadline ? 'running' : clock ? 'locked' : 'ready';
+  const labels = { paused: `${seconds}s paused`, running: `${seconds}s`, locked: 'Answer given', ready: `${seconds}s` };
+  setStageHtml('answer-clock', `<span class="${status}">${labels[status]}</span>`);
+}
+
+function renderScoreboard() {
+  const { round, bonus } = state;
+  const active = bonus ? bonus.team : round.phase === 'champion' ? state.champion : round.team;
+  const teams = rosterByTeam().map(({ name, players }, team) => {
+    const count = team === round.playingTeam ? round.strikes : 0;
+    const marks = bonus || round.tiebreak ? '' : strikeMarks(count);
+    const roster = players.length ? `<button type="button" class="score-roster-button" data-score-team="${team}" aria-haspopup="dialog" aria-describedby="score-team-${team}">${playerCount(players.length)}</button>` : '';
+    return `<div class="score-card${active === team ? ' active' : ''}"><span id="score-team-${team}">${escapeHtml(name)}</span><strong>${state.scores[team]}</strong>${marks}${roster}</div>`;
+  });
+  const potLabel = bonus ? 'Bonus goal' : round.tiebreak ? 'Tie-break' : 'Round pot';
+  const multiTeam = teams.length > minTeams;
+  const pot = `<div class="score-card pot${multiTeam ? ' wide-pot' : ''}"><span>${potLabel}</span><strong>${bonus ? 200 : round.pot}</strong></div>`;
+  setStageHtml('scoreboard', multiTeam
+    ? `<div class="team-cards" style="--team-columns: ${Math.min(teams.length, 6)}">${teams.join('')}</div>${pot}`
+    : `${teams[0]}${pot}${teams[1]}`);
+}
+
+function renderStage() {
+  const { round, bonus } = state;
+  renderScoreboard();
+  renderAnswerClock();
+
+  if (bonus) {
+    renderBonusStage();
+    return;
+  }
+
+  const data = roundData();
+  const answered = round.phase === 'round-end' || round.phase === 'champion';
+  const status = {
+    buzz: 'Get ready for the face-off',
+    'faceoff-first': `${teamName(round.team)} buzzed in`,
+    'faceoff-second': `${teamName(round.team)} has one chance to beat the board`,
+    choice: `${teamName(round.team)} can play or pass`,
+    play: `${teamName(round.team)} plays the board`,
+    steal: `${teamName(round.team)} has one guess to steal`,
+    'round-end': `${teamName(round.winner)} banks ${round.pot} ${round.pot === 1 ? 'point' : 'points'}`,
+    champion: `${teamName(state.champion)} wins the game!`,
+  };
+  byId('round-label').textContent = round.tiebreak ? 'Sudden death · Top answer' : `Round ${round.index + 1} · ${round.multiplier}× points`;
+  byId('question').textContent = data.question;
+  const boardAnswers = round.tiebreak ? data.answers.slice(0, 1) : data.answers;
+  const split = Math.ceil(boardAnswers.length / 2);
+  const tiles = [];
+  for (let row = 0; row < split; row += 1) {
+    for (const index of [row, row + split]) {
+      if (index >= boardAnswers.length) continue;
+      const [label, points] = boardAnswers[index];
+      const visible = answered || round.revealed.has(index);
+      tiles.push(visible
+        ? `<div class="answer-tile revealed"><span class="answer-name">${escapeHtml(label)}</span><span class="answer-points">${points}</span></div>`
+        : `<div class="answer-tile"><span class="rank" aria-label="Hidden answer ${index + 1}">${index + 1}</span></div>`);
+    }
+  }
+  setStageHtml('answers', tiles.join(''));
+  byId('stage-status').textContent = status[round.phase];
+}
+
+function renderBonusStage() {
+  const bonus = state.bonus;
+  byId('round-label').textContent = 'Fast Money';
+  if (bonus.phase === 'result') {
+    const score = bonusScore();
+    byId('question').textContent = `${score} points · ${score >= 200 ? 'Bonus won!' : 'Bonus complete'}`;
+    const results = bonus.questions.map((_, index) => bonus.answers.map((entries) => {
+      const response = entries[index];
+      return `<div class="bonus-row"><span>${escapeHtml(response.answer || 'Passed')}</span><strong>${bonusPoints(index, response)}</strong></div>`;
+    }).join('')).join('');
+    setStageHtml('answers', `<div class="bonus-column-label">Player 1</div><div class="bonus-column-label">Player 2</div>${results}`);
+    byId('stage-status').textContent = `${teamName(bonus.team)} · ${score} of 200 points`;
+    return;
+  }
+
+  const index = bonus.answers[bonus.player].length;
+  byId('question').textContent = bonus.questions[index].question;
+  setStageHtml('answers', `<div class="bonus-clock"><strong id="bonus-time">${bonus.remaining}s</strong><span>${bonus.phase === 'ready' ? `${bonus.questions.length} questions` : `Question ${index + 1} of ${bonus.questions.length}`}</span></div>`);
+  const status = bonus.phase === 'ready' ? ' · Get ready' : bonus.phase === 'paused' ? ' · Clock paused' : '';
+  byId('stage-status').textContent = `${teamName(bonus.team)} · Player ${bonus.player + 1}${status}`;
+}
+
+function setStageHtml(id, html) {
+  const element = byId(id);
+  if (element.innerHTML === html) return;
+  if (id === 'answers' && element.firstElementChild?.classList.contains('answer-tile') && html.startsWith('<div class="answer-tile')) {
+    const next = document.createElement('template');
+    next.innerHTML = html;
+    const tiles = [...next.content.children];
+    if (element.children.length === tiles.length) {
+      tiles.forEach((tile, index) => {
+        const current = element.children[index];
+        if (!current.isEqualNode(tile)) current.replaceWith(tile);
+      });
+      return;
+    }
+  }
+  element.innerHTML = html;
+}
+
+function button(label, action, style = '', value = '') {
+  return `<button type="button" class="${style}" data-action="${action}" data-value="${value}">${escapeHtml(label)}</button>`;
+}
+
+function guessForm(bonus = false) {
+  return `<form class="guess-form" id="guess-form"><input id="guess" aria-label="Contestant answer" placeholder="Type the contestant’s answer" autocomplete="off" maxlength="100" required><button type="submit" class="primary">${bonus ? 'Record answer' : 'Check answer'}</button></form>`;
+}
+
+function renderHostKey(answers, { selectable = false, revealed = new Set() } = {}) {
+  byId('host-key').hidden = answers.length === 0;
+  byId('key-instruction').hidden = !selectable;
+  byId('key-instruction').textContent = state.bonus ? 'Click an answer to record it.' : 'Click an answer to flip it and score its points.';
+  byId('key-answers').innerHTML = answers.map(([label, points], index) => {
+    const isRevealed = revealed.has(index);
+    const entry = `<span class="key-rank">${index + 1}</span><span>${escapeHtml(label)}${isRevealed ? '<small>Revealed</small>' : ''}</span><strong>${points}</strong>`;
+    const row = selectable && !isRevealed
+      ? `<button type="button" class="key-answer" data-action="manual" data-value="${index}">${entry}</button>`
+      : `<div class="key-answer">${entry}</div>`;
+    return `<li>${row}</li>`;
+  }).join('');
+}
+
+function renderControls() {
+  const { round, bonus } = state;
+  let instruction;
+  let controls;
+
+  if (bonus) {
+    switch (bonus.phase) {
+      case 'ready':
+        instruction = bonus.player === 0 ? 'Send player two out of earshot. Read the first question, then start the clock.' : 'Bring player two back. Read the first question, then start the clock.';
+        controls = button(`Start ${bonus.remaining}s clock`, 'start-player', 'primary');
+        break;
+      case 'paused':
+        instruction = 'The clock paused when the game reloaded. Resume when the player is ready.';
+        controls = button(`Resume ${bonus.remaining}s clock`, 'start-player', 'primary');
+        break;
+      case 'running':
+        instruction = 'Click each response as it is given. The audience sees the answers after both attempts.';
+        controls = button('Pass', 'skip') + button('End attempt', 'end-attempt');
+        break;
+      case 'result':
+        instruction = 'Review both players’ answers and their survey points.';
+        controls = button('Reset game', 'reset-game', 'danger');
+        break;
+    }
+  } else {
+    switch (round.phase) {
+      case 'buzz':
+        instruction = round.tiebreak ? 'Pick the team that buzzed first. Only the top answer wins.' : 'Pick the team that buzzed first to start the face-off.';
+        controls = faceoffTeams().map((team, index) => button(`${teamName(team)} buzzed`, 'buzz', index === 0 ? 'primary' : '', team)).join('');
+        break;
+      case 'choice':
+        instruction = `Ask ${teamName(round.team)} whether they want to play or pass the board.`;
+        controls = button('Play the board', 'play', 'primary') + opponentsAfter(round.team).map((team) => button(`Pass to ${teamName(team)}`, 'pass', '', team)).join('');
+        break;
+      case 'round-end': {
+        const next = round.index + 1;
+        const label = next < defaultRoundCount ? 'Next round' : leadingTeams().length > 1 ? 'Sudden death' : 'Show winner';
+        instruction = 'Review the completed board before continuing.';
+        controls = button(label, 'advance', 'primary');
+        break;
+      }
+      case 'champion':
+        instruction = 'Choose two players from the winning team for Fast Money.';
+        controls = button('Set up Fast Money', 'bonus', 'primary');
+        break;
+      default:
+        instruction = `Start the clock when ${teamName(round.team)} is ready. If you need time to find their answer, click Answer given to stop the clock.`;
+        controls = '';
+        if (round.clock?.paused) {
+          instruction = 'The clock paused when the game reloaded. Resume when the team is ready.';
+          controls = button(`Resume ${round.clock.remaining}s clock`, 'start-clock', 'primary');
+        } else if (!round.clock) controls = button(`Start ${answerSeconds(round)}s clock`, 'start-clock', 'primary');
+        else if (round.clock.deadline) controls = button('Answer given', 'lock-clock', 'primary');
+        controls += button(round.phase === 'play' ? 'Mark strike' : 'Mark miss', 'miss', 'danger');
+    }
+  }
+
+  byId('instruction').textContent = instruction;
+  byId('controls').innerHTML = controls;
+  byId('host-feedback').textContent = feedback;
+  const accepting = bonus ? bonus.phase === 'running' : roundCanAnswer(round);
+  if (bonus) {
+    renderHostKey(accepting ? bonus.questions[bonus.answers[bonus.player].length].answers : [], { selectable: accepting });
+  } else {
+    const answers = round.tiebreak ? roundData().answers.slice(0, 1) : roundData().answers;
+    renderHostKey(answers, { selectable: accepting, revealed: round.revealed });
+  }
+  const typedEntry = byId('typed-entry');
+  const canType = accepting || bonus?.phase === 'paused';
+  typedEntry.hidden = !canType;
+  if (!canType) typedEntry.open = false;
+  byId('typed-form').innerHTML = canType ? guessForm(Boolean(bonus)) : '';
+  if (typedEntry.open) byId('guess')?.focus({ preventScroll: true });
+}
+
+function handleControl(event) {
+  const control = event.target.closest('[data-action]');
+  if (!control) return;
+  const round = state.round;
+  const value = Number(control.dataset.value);
+  switch (control.dataset.action) {
+    case 'buzz':
+      round.team = value;
+      round.highest = -1;
+      round.faceoffLeader = null;
+      const eligible = faceoffTeams();
+      round.faceoffQueue = opponentsAfter(value).filter((team) => eligible.includes(team));
+      round.phase = 'faceoff-first';
+      playSound('buzz');
+      update();
+      break;
+    case 'manual':
+      if (state.bonus) submitBonusAnswer('', value);
+      else submitRoundAnswer(value);
+      break;
+    case 'miss': submitRoundAnswer(-1); break;
+    case 'start-clock': startAnswerClock(); break;
+    case 'lock-clock': lockAnswerClock(); break;
+    case 'pass':
+      round.team = value;
+      // Passing starts play with the selected team.
+    case 'play':
+      round.playingTeam = round.team;
+      round.phase = 'play';
+      update();
+      break;
+    case 'advance': advanceRound(); break;
+    case 'bonus': openRoundPicker('bonus'); break;
+    case 'start-player': beginBonusPlayer(); break;
+    case 'skip': submitBonusAnswer(''); break;
+    case 'end-attempt': finishBonusPlayer(); break;
+    case 'reset-game': byId('reset-dialog').showModal(); break;
+  }
+}
+
+function openSetup() {
+  const countField = byId('team-count');
+  countField.value = String(state.names.length);
+  countField.max = String(maxTeams);
+  byId('team-name-fields').innerHTML = '';
+  syncTeamSetup();
+  byId('setup-dialog').showModal();
+}
+
+function minimumTeamCount() {
+  const { round, scores, bonus, champion } = state;
+  const involved = [round.team, round.playingTeam, round.faceoffLeader, bonus?.team];
+  if (round.phase === 'champion') involved.push(champion);
+  return scores.reduce((minimum, score, team) => score > 0 || involved.includes(team) ? Math.max(minimum, team + 1) : minimum, minTeams);
+}
+
+function syncTeamSetup() {
+  const countField = byId('team-count');
+  const minimum = minimumTeamCount();
+  countField.min = String(minimum);
+  const note = byId('team-count-note');
+  note.hidden = minimum === minTeams;
+  note.textContent = `${teamName(minimum - 1)} has banked points or is involved in this round. Reset the game to remove that team now.`;
+
+  const count = countField.valueAsNumber;
+  if (!Number.isInteger(count) || count < minimum || count > maxTeams) return false;
+
+  const fields = byId('team-name-fields');
+  const inputs = [...fields.querySelectorAll('input')];
+  if (inputs.length === count) return true;
+
+  fields.innerHTML = Array.from({ length: count }, (_, team) =>
+    `<div><label for="team-name-${team}">Team ${team + 1}</label><input id="team-name-${team}" maxlength="24" required></div>`
+  ).join('');
+  for (let team = 0; team < count; team += 1) {
+    byId(`team-name-${team}`).value = inputs[team]?.value ?? teamName(team) ?? `Team ${team + 1}`;
+  }
+  return true;
+}
+
+function groupRoster() {
+  const teams = state.names.map((name) => ({ name, players: [] }));
+  state.roster.forEach((player, index) => teams[player.team].players.push({ player, index }));
+  return teams;
+}
+
+function rosterByTeam() {
+  return groupRoster().map(({ name, players }) => ({ name, players: players.map(({ player }) => player.name) }));
+}
+
+function playerCount(count) {
+  return `${count} ${count === 1 ? 'player' : 'players'}`;
+}
+
+function renderTeamRoster() {
+  const dialog = byId('team-roster-dialog');
+  const team = (audienceMode ? audienceRosters : rosterByTeam())[viewedRosterTeam];
+  if (!team) {
+    if (dialog.open) dialog.close();
+    return false;
+  }
+  byId('team-roster-title').textContent = `${team.name} roster`;
+  byId('team-roster-count').textContent = playerCount(team.players.length);
+  setStageHtml('team-roster-members', team.players.map((name) => `<li>${escapeHtml(name)}</li>`).join(''));
+  const button = byId('present-roster');
+  button.hidden = audienceMode || !audienceWindow || audienceWindow.closed;
+  const isPresented = !audienceMode && presentedRosterTeam === viewedRosterTeam;
+  button.textContent = isPresented ? 'Hide from audience screen' : 'Show on audience screen';
+  button.setAttribute('aria-pressed', String(isPresented));
+  return true;
+}
+
+function openTeamRoster(team) {
+  viewedRosterTeam = team;
+  const dialog = byId('team-roster-dialog');
+  if (renderTeamRoster() && !dialog.open) dialog.showModal();
+}
+
+function addRosterPlayer(name, { id, sizes = groupRoster().map(({ players }) => players.length), team = sizes.indexOf(Math.min(...sizes)) } = {}) {
+  const player = { name, id, team };
+  state.roster.push(player);
+  sizes[team] += 1;
+  return player;
+}
+
+function rebalanceRoster() {
+  const { roster, names } = state;
+  const counts = names.map(() => 0);
+  for (const { team } of roster) {
+    if (team < names.length) counts[team] += 1;
+  }
+  const largestTeams = names.map((_, team) => team).sort((a, b) => counts[b] - counts[a]);
+  const capacity = names.map(() => Math.floor(roster.length / names.length));
+  largestTeams.slice(0, roster.length % names.length).forEach((team) => { capacity[team] += 1; });
+
+  const moving = [];
+  for (const player of roster) {
+    if (capacity[player.team] > 0) capacity[player.team] -= 1;
+    else moving.push(player);
+  }
+  for (const player of moving) {
+    player.team = capacity.findIndex((slots) => slots > 0);
+    capacity[player.team] -= 1;
+  }
+}
+
+function renderRoster() {
+  byId('roster-teams').innerHTML = groupRoster().map(({ name, players }) => {
+    const names = players.map(({ player, index }) => `<li><span id="roster-name-${index}">${escapeHtml(player.name)}</span><button type="button" class="small-button" data-roster-player="${index}" aria-describedby="roster-name-${index}">Edit</button></li>`).join('');
+    return `<section class="roster-card"><h3>${escapeHtml(name)} · ${players.length}</h3>${names ? `<ul>${names}</ul>` : ''}</section>`;
+  }).join('');
+  byId('clear-roster').disabled = state.roster.length === 0;
+  byId('shuffle-roster').disabled = state.roster.length < 2;
+}
+
+function closePlayerEditor() {
+  editingPlayer = null;
+  byId('player-edit-form').hidden = true;
+}
+
+function refreshRoster() {
+  if (byId('roster-dialog').open) renderRoster();
+  renderScoreboard();
+  if (byId('team-roster-dialog').open) renderTeamRoster();
+  publishStage();
+  saveGame();
+}
+
+function syncCheckIns(records) {
+  const assignments = new Map(state.roster.filter((player) => player.id).map((player) => [player.id, player]));
+  const sizes = groupRoster().map(({ players }) => players.length);
+  const cleared = new Set(state.clearedCheckIns);
+  let added = 0;
+  for (const record of records) {
+    if (!record || !/^[a-f0-9]{32}$/.test(record.id) || typeof record.name !== 'string') continue;
+    const name = record.name.trim().slice(0, 60);
+    if (name && record.pending && !assignments.has(record.id) && !cleared.has(record.id)) {
+      assignments.set(record.id, addRosterPlayer(name, { id: record.id, sizes }));
+      added += 1;
+    }
+  }
+  if (added) {
+    refreshRoster();
+    if (byId('roster-dialog').open) {
+      byId('roster-feedback').textContent = `${added} ${added === 1 ? 'player joined' : 'players joined'} by phone.`;
+    }
+  }
+  return records.flatMap((record) => {
+    if (!record || !/^[a-f0-9]{32}$/.test(record.id)) return [];
+    const player = assignments.get(record.id);
+    return [{ id: record.id, team: player ? teamName(player.team) : null }];
+  });
+}
+
+function selectedRoundIndex() {
+  const { index, phase } = state.round;
+  return phase === 'round-end' || phase === 'champion' ? index + 1 : index;
+}
+
+function fillSelect(id, labels, selected) {
+  const select = byId(id);
+  select.innerHTML = labels.map((label, index) => `<option value="${index}">${escapeHtml(label)}</option>`).join('');
+  select.value = String(selected);
+}
+
+function fillQuestionSelect(id, selected, played) {
+  const groups = new Map();
+  questionPool.forEach(({ question, category = 'Fast Money' }, index) => {
+    if (!groups.has(category)) groups.set(category, []);
+    const label = `${question}${played?.has(index) ? ' (played)' : ''}`;
+    groups.get(category).push(`<option value="${index}">${escapeHtml(label)}</option>`);
+  });
+  const select = byId(id);
+  select.innerHTML = [...groups].map(([category, options]) =>
+    `<optgroup label="${escapeHtml(category).replaceAll('"', '&quot;')}">${options.join('')}</optgroup>`
+  ).join('');
+  select.value = String(selected);
+}
+
+function syncRoundPicker() {
+  const type = byId('round-type').value;
+  const bonus = type === 'bonus';
+  const customBonus = bonus && Number(byId('bonus-set').value) === customBonusSet;
+  byId('round-question-field').hidden = bonus;
+  byId('round-question-field').disabled = bonus;
+  byId('round-bonus-fields').hidden = !bonus;
+  byId('bonus-questions').hidden = !customBonus;
+  byId('bonus-questions').disabled = !customBonus;
+  byId('round-multiplier-field').hidden = type !== 'custom';
+  byId('round-multiplier').disabled = type !== 'custom';
+}
+
+function renderPointInputs() {
+  const index = Number(byId('round-question').value);
+  const { round } = state;
+  const savedPoints = selectedRoundIndex() === round.index && index === round.questionIndex ? round.answerPoints : null;
+  byId('round-point-inputs').innerHTML = questionPool[index].answers.map(([label, points], rank) => {
+    const id = `answer-points-${rank}`;
+    return `<label for="${id}">${escapeHtml(label)}</label><input id="${id}" type="number" min="0" step="1" value="${savedPoints?.[rank] ?? points}" required>`;
+  }).join('');
+}
+
+function renderBonusQuestionInputs(questionIndexes) {
+  const selected = questionIndexes ?? questionBank.bonusSets[0].questions.map((question) => questionPool.indexOf(question));
+  const ids = Array.from({ length: fastMoneyQuestionCount }, (_, index) => `bonus-question-${index}`);
+  byId('bonus-question-inputs').innerHTML = ids.map((id, index) =>
+    `<label for="${id}">Question ${index + 1}</label><select id="${id}"></select>`
+  ).join('');
+  ids.forEach((id, index) => fillQuestionSelect(id, selected[index]));
+}
+
+function openRoundPicker(type) {
+  const { round, bonus } = state;
+  const index = selectedRoundIndex();
+  const current = index === round.index && !round.tiebreak && round.questionIndex >= 0;
+  const multiplier = current ? round.multiplier : Math.min(index + 1, 3);
+  byId('round-multiplier').value = String(multiplier);
+  byId('round-type').value = type ?? (bonus ? 'bonus' : multiplier > 3 ? 'custom' : String(multiplier));
+  fillQuestionSelect('round-question', current ? round.questionIndex : defaultQuestionIndex(index), state.playedQuestions);
+  fillSelect('bonus-set', [...questionBank.bonusSets.map(({ name }) => name), 'Pick five questions'], bonus?.questionIndexes ? customBonusSet : bonus?.setIndex ?? 0);
+  renderBonusQuestionInputs(bonus?.questionIndexes);
+  fillSelect('bonus-team', state.names, bonus?.team ?? leadingTeams()[0]);
+  byId('round-picker-note').textContent = roundCanAnswer(round) || round.phase === 'choice' || bonus?.phase === 'running'
+    ? 'Starting another round clears the current board and any unbanked points.'
+    : 'Select a question and point value, or set up a Fast Money round.';
+  syncRoundPicker();
+  byId('round-points').open = false;
+  renderPointInputs();
+  byId('round-dialog').showModal();
+}
+
+function startSelectedRound() {
+  const type = byId('round-type').value;
+  if (type === 'bonus') {
+    const setIndex = Number(byId('bonus-set').value);
+    const questionIndexes = setIndex === customBonusSet
+      ? Array.from({ length: fastMoneyQuestionCount }, (_, index) => Number(byId(`bonus-question-${index}`).value))
+      : null;
+    if (questionIndexes && new Set(questionIndexes).size !== fastMoneyQuestionCount) {
+      byId('round-picker-note').textContent = 'Choose five different questions for Fast Money.';
+      return;
+    }
+    byId('round-dialog').close();
+    prepareBonus(Number(byId('bonus-team').value), setIndex, questionIndexes);
+    return;
+  }
+
+  const questionIndex = Number(byId('round-question').value);
+  const multiplier = type === 'custom' ? byId('round-multiplier').valueAsNumber : Number(type);
+  const answerPoints = questionPool[questionIndex].answers.map((_, rank) => byId(`answer-points-${rank}`).valueAsNumber);
+  const nextMax = Math.max(...state.scores) + answerPoints.reduce((sum, points) => sum + points * multiplier, 0);
+  if (!Number.isSafeInteger(multiplier) || multiplier < 1 || !answerPoints.every((points) => Number.isSafeInteger(points) && points >= 0) || !Number.isSafeInteger(nextMax)) {
+    byId('round-picker-note').textContent = 'Use whole-number points and a positive multiplier. The total must stay within the game’s supported whole-number range.';
+    return;
+  }
+  byId('round-dialog').close();
+  startRound(selectedRoundIndex(), { questionIndex, multiplier, answerPoints });
+}
+
+function publishStage() {
+  if (!audienceWindow || audienceWindow.closed) return;
+  const stage = Object.fromEntries(stageIds.map((id) => [id, byId(id).innerHTML]));
+  audienceWindow.postMessage({ kind: 'showdown-stage', stage, teams: rosterByTeam(), presentedRosterTeam }, '*');
+}
+
+function getAudienceSession() {
+  const key = `${saveKey}.audience`;
+  const newSession = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  try {
+    const session = sessionStorage.getItem(key) || newSession();
+    sessionStorage.setItem(key, session);
+    return session;
+  } catch {
+    return newSession();
+  }
+}
+
+function renderSoundSetting() {
+  byId('sound').textContent = soundEnabled ? 'Sound on' : 'Sound off';
+  byId('sound').setAttribute('aria-pressed', String(soundEnabled));
+}
+
+function checkInOrigin() {
+  return `http://127.0.0.1:${state.checkInPort}`;
+}
+
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    if (!audienceMode) showFeedback('Full screen is unavailable here. Try your browser’s full screen command.');
+  }
+}
+
+byId('scoreboard').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-score-team]');
+  if (button) openTeamRoster(Number(button.dataset.scoreTeam));
+});
+byId('close-team-roster').addEventListener('click', () => byId('team-roster-dialog').close());
+byId('team-roster-dialog').addEventListener('close', () => {
+  if (byId('team-roster-dialog').open) return;
+  viewedRosterTeam = null;
+  if (!audienceMode && presentedRosterTeam !== null) {
+    presentedRosterTeam = null;
+    publishStage();
+  }
+});
+
+if (audienceMode) {
+  document.body.classList.add('audience');
+  document.title = 'MLGW Family Feud · Audience';
+  byId('question').textContent = 'Waiting for the host…';
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.opener) return;
+    if (event.data?.kind === 'showdown-strike') flashStrike(false);
+    if (event.data?.kind !== 'showdown-stage') return;
+    stageIds.forEach((id) => setStageHtml(id, event.data.stage[id]));
+    audienceRosters = event.data.teams ?? [];
+    const previous = presentedRosterTeam;
+    presentedRosterTeam = event.data.presentedRosterTeam ?? null;
+    if (presentedRosterTeam !== previous) {
+      if (presentedRosterTeam !== null) openTeamRoster(presentedRosterTeam);
+      else if (viewedRosterTeam === previous && byId('team-roster-dialog').open) byId('team-roster-dialog').close();
+    } else if (byId('team-roster-dialog').open) {
+      renderTeamRoster();
+    }
+  });
+  const announce = () => window.opener?.postMessage({ kind: 'showdown-ready', session: audienceMatch[1] }, '*');
+  announce();
+  if (window.opener) setInterval(announce, 1500);
+  document.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'f' && !event.repeat) toggleFullscreen();
+  });
+} else {
+  const audienceSession = getAudienceSession();
+  byId('present-roster').addEventListener('click', () => {
+    presentedRosterTeam = presentedRosterTeam === viewedRosterTeam ? null : viewedRosterTeam;
+    renderTeamRoster();
+    publishStage();
+  });
+  byId('controls').addEventListener('click', handleControl);
+  byId('key-answers').addEventListener('click', handleControl);
+  byId('typed-form').addEventListener('input', saveGame);
+  byId('typed-entry').addEventListener('toggle', saveGame);
+  byId('typed-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const guess = byId('guess').value.trim();
+    if (!normalize(guess)) {
+      showFeedback('Enter an answer first.');
+      return;
+    }
+    if (state.bonus) submitBonusAnswer(guess);
+    else submitRoundAnswer(matchAnswer(roundData().answers, guess));
+  });
+  byId('settings').addEventListener('click', openSetup);
+  byId('team-count').addEventListener('input', syncTeamSetup);
+  byId('round-picker').addEventListener('click', () => openRoundPicker());
+  byId('round-type').addEventListener('change', syncRoundPicker);
+  byId('bonus-set').addEventListener('change', syncRoundPicker);
+  byId('round-question').addEventListener('change', renderPointInputs);
+  byId('round-point-inputs').addEventListener('invalid', () => { byId('round-points').open = true; }, true);
+  byId('round-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    startSelectedRound();
+  });
+  byId('reset').addEventListener('click', () => byId('reset-dialog').showModal());
+  byId('reset-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    byId('reset-dialog').close();
+    startGame(state.names, state.roster, state.clearedCheckIns);
+  });
+  byId('roster').addEventListener('click', () => {
+    byId('roster-feedback').textContent = '';
+    byId('check-in-port').value = String(state.checkInPort);
+    fillSelect('add-player-team', ['Smallest team', ...state.names], 0);
+    renderRoster();
+    byId('roster-dialog').showModal();
+  });
+  byId('roster-dialog').addEventListener('close', closePlayerEditor);
+  byId('roster-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = byId('player-name');
+    const name = input.value.trim();
+    if (!name) return;
+    const chosen = Number(byId('add-player-team').value) - 1;
+    const player = addRosterPlayer(name, { team: chosen >= 0 && chosen < state.names.length ? chosen : undefined });
+    input.value = '';
+    refreshRoster();
+    byId('roster-feedback').textContent = `${name} joined ${teamName(player.team)}.`;
+    input.focus();
+  });
+  byId('roster-teams').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-roster-player]');
+    if (!button) return;
+    editingPlayer = state.roster[Number(button.dataset.rosterPlayer)];
+    byId('edit-player-name').value = editingPlayer.name;
+    fillSelect('edit-player-team', state.names, editingPlayer.team);
+    byId('player-edit-form').hidden = false;
+    byId('edit-player-name').focus();
+  });
+  byId('player-edit-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const player = editingPlayer;
+    const name = byId('edit-player-name').value.trim();
+    const team = Number(byId('edit-player-team').value);
+    if (!player || !name || !Number.isInteger(team) || team < 0 || team >= state.names.length) return;
+    player.name = name;
+    player.team = team;
+    closePlayerEditor();
+    refreshRoster();
+    byId('roster-feedback').textContent = `${name} is on ${teamName(team)}.`;
+  });
+  byId('cancel-player-edit').addEventListener('click', closePlayerEditor);
+  byId('remove-player').addEventListener('click', () => {
+    const player = editingPlayer;
+    if (!player || !window.confirm(`Remove ${player.name} from the roster?`)) return;
+    const index = state.roster.indexOf(player);
+    if (index < 0) return;
+    if (player.id) state.clearedCheckIns.push(player.id);
+    state.roster.splice(index, 1);
+    closePlayerEditor();
+    refreshRoster();
+    byId('roster-feedback').textContent = `${player.name} was removed.`;
+  });
+  byId('clear-roster').addEventListener('click', () => {
+    if (!window.confirm('Clear every player name from the roster?')) return;
+    state.clearedCheckIns.push(...state.roster.flatMap(({ id }) => id ? [id] : []));
+    state.roster = [];
+    closePlayerEditor();
+    refreshRoster();
+    byId('roster-feedback').textContent = 'Roster cleared.';
+  });
+  byId('shuffle-roster').addEventListener('click', () => {
+    const { roster } = state;
+    for (let index = roster.length - 1; index > 0; index -= 1) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [roster[index], roster[other]] = [roster[other], roster[index]];
+    }
+    roster.forEach((player, index) => { player.team = index % state.names.length; });
+    closePlayerEditor();
+    refreshRoster();
+    byId('roster-feedback').textContent = 'Team assignments shuffled.';
+  });
+  byId('open-check-in').addEventListener('click', () => {
+    const field = byId('check-in-port');
+    if (!field.reportValidity()) return;
+    const port = field.valueAsNumber;
+    if (port === state.checkInPort && checkInWindow && !checkInWindow.closed) {
+      checkInWindow.focus();
+      return;
+    }
+    state.checkInPort = port;
+    saveGame();
+    const hostPage = new URL('/host', checkInOrigin());
+    hostPage.searchParams.set('opener', location.origin);
+    hostPage.hash = audienceSession;
+    checkInWindow = window.open(hostPage.href, `mlgw-check-in-${audienceSession}`, 'popup');
+    if (!checkInWindow) byId('roster-feedback').textContent = 'Allow pop-ups to open the QR screen.';
+  });
+  byId('guide-button').addEventListener('click', () => byId('guide-dialog').showModal());
+  document.querySelectorAll('[data-close]').forEach((control) => control.addEventListener('click', () => control.closest('dialog').close()));
+  byId('setup-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!syncTeamSetup()) return;
+    const names = [...byId('team-name-fields').querySelectorAll('input')].map((input) => input.value.trim());
+    if (names.some((name) => !name)) return;
+    byId('setup-dialog').close();
+    const countChanged = state.names.length !== names.length;
+    state.scores = names.map((_, team) => state.scores[team] ?? 0);
+    state.names = names;
+    if (countChanged) rebalanceRoster();
+    state.round.faceoffQueue = state.round.faceoffQueue.filter((team) => team < names.length);
+    state.round.stealQueue = state.round.stealQueue.filter((team) => team < names.length);
+    update('', true);
+  });
+  byId('sound').addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    renderSoundSetting();
+    saveGame();
+  });
+  byId('fullscreen').addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  });
+  byId('audience').addEventListener('click', () => {
+    if (audienceWindow && !audienceWindow.closed) {
+      audienceWindow.focus();
+      return;
+    }
+    audienceConnected = false;
+    audienceWindow = window.open(`#audience=${audienceSession}`, '_blank', 'popup');
+    if (!audienceWindow) showFeedback('Allow pop-ups in your browser to open the audience screen.');
+  });
+  window.addEventListener('message', (event) => {
+    if (event.origin === checkInOrigin() && event.data?.kind === 'mlgw-check-in' && event.data.session === audienceSession && event.source && Array.isArray(event.data.records)) {
+      if (checkInWindow && !checkInWindow.closed && checkInWindow !== event.source) return;
+      checkInWindow = event.source;
+      const assignments = syncCheckIns(event.data.records);
+      checkInWindow.postMessage({ kind: 'mlgw-check-in-assignments', session: audienceSession, assignments, teams: rosterByTeam() }, checkInOrigin());
+      return;
+    }
+    if (event.data?.kind !== 'showdown-ready' || event.data.session !== audienceSession || !event.source) return;
+    if (audienceWindow && !audienceWindow.closed && (audienceWindow !== event.source || audienceConnected)) return;
+    audienceWindow = event.source;
+    audienceConnected = true;
+    publishStage();
+  });
+  window.addEventListener('pagehide', saveGame);
+  if (!restoreGame()) startGame(['Team Voltage', 'Team Current']);
+}

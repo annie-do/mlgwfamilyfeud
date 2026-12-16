@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090f23">
+  <title>MLGW Family Feud</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="questions.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">ϟ</span><span>MLGW <strong>Family Feud</strong></span></div>
+    <div class="top-actions">
+      <button type="button" id="sound" class="small-button" aria-pressed="true">Sound on</button>
+      <button type="button" id="audience" class="small-button">Audience screen</button>
+      <button type="button" id="fullscreen" class="small-button">Full screen</button>
+      <button type="button" id="settings" class="small-button">Setup</button>
+      <button type="button" id="roster" class="small-button">Team check-in</button>
+      <button type="button" id="reset" class="small-button danger">Reset game</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage" aria-label="Game stage">
+      <div class="spotlights" aria-hidden="true"></div>
+      <div class="stage-inner">
+        <div class="show-title" aria-hidden="true"><span>MLGW</span><strong>Family Feud</strong></div>
+        <div id="scoreboard" class="scoreboard" aria-label="Scores"></div>
+
+        <div class="board-frame">
+          <div class="marquee-lights" aria-hidden="true"></div>
+          <div class="board">
+            <div class="board-heading"><div class="round-label" id="round-label"></div><div id="answer-clock" class="answer-clock"></div></div>
+            <h1 id="question"></h1>
+            <div id="answers" class="answers"></div>
+            <div id="strike-flash" class="strike-flash" aria-hidden="true" hidden>×</div>
+          </div>
+        </div>
+        <p id="stage-status" class="stage-status" role="status"></p>
+      </div>
+    </section>
+
+    <section class="console" aria-labelledby="console-title">
+      <div class="console-heading">
+        <div><h2 id="console-title">Host controls</h2><p id="instruction"></p></div>
+        <div class="console-actions"><button id="round-picker" class="small-button" type="button">Choose question</button><button id="guide-button" class="small-button" type="button">How to play</button></div>
+      </div>
+      <div id="controls" class="controls"></div>
+      <p id="host-feedback" class="host-feedback" role="status"></p>
+      <p id="storage-status" class="host-feedback" role="status" hidden></p>
+      <section id="host-key" class="answer-key" aria-labelledby="host-key-title" hidden>
+        <h3 id="host-key-title">Host answer key</h3>
+        <p id="key-instruction" class="key-instruction" hidden></p>
+        <ol id="key-answers" class="key-answers"></ol>
+      </section>
+      <details id="typed-entry" class="typed-entry" hidden>
+        <summary>Type a guess</summary>
+        <div id="typed-form"></div>
+      </details>
+    </section>
+  </main>
+
+  <dialog id="team-roster-dialog" class="team-roster-dialog" aria-labelledby="team-roster-title">
+    <h2 id="team-roster-title"></h2>
+    <p id="team-roster-count"></p>
+    <ul id="team-roster-members" class="team-roster-members" role="list"></ul>
+    <div class="dialog-actions">
+      <button id="present-roster" type="button" class="small-button" aria-pressed="false" hidden>Show on audience screen</button>
+      <button id="close-team-roster" type="button" class="primary">Done</button>
+    </div>
+  </dialog>
+
+  <dialog id="setup-dialog" aria-labelledby="setup-title">
+    <form id="setup-form">
+      <h2 id="setup-title">Game setup</h2>
+      <label for="team-count">Number of teams</label>
+      <input id="team-count" type="number" step="1" aria-describedby="team-count-note" required>
+      <p id="team-count-note" class="field-note" hidden></p>
+      <div id="team-name-fields" class="setup-teams"></div>
+      <div class="dialog-actions"><button type="button" class="small-button" data-close>Cancel</button><button class="primary" type="submit">Save teams</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="roster-dialog" class="roster-dialog" aria-labelledby="roster-title">
+    <h2 id="roster-title">Team check-in</h2>
+    <p>Phone check-ins join a smallest team automatically.</p>
+    <form id="roster-form" class="roster-add-fields">
+      <div><label for="player-name">Player name</label><input id="player-name" maxlength="60" required></div>
+      <div><label for="add-player-team">Assign to</label><select id="add-player-team"></select></div>
+      <button type="submit">Add player</button>
+    </form>
+    <p id="roster-feedback" class="field-note" role="status"></p>
+    <form id="player-edit-form" class="player-edit-form" aria-labelledby="player-edit-title" hidden>
+      <h3 id="player-edit-title">Edit player</h3>
+      <div class="setup-teams">
+        <div><label for="edit-player-name">Player name</label><input id="edit-player-name" maxlength="60" required></div>
+        <div><label for="edit-player-team">Assigned team</label><select id="edit-player-team" required></select></div>
+      </div>
+      <div class="dialog-actions">
+        <button id="remove-player" type="button" class="small-button danger">Remove player</button>
+        <button id="cancel-player-edit" type="button" class="small-button">Cancel</button>
+        <button type="submit" class="primary">Save player</button>
+      </div>
+    </form>
+    <div id="roster-teams" class="roster-teams"></div>
+    <div class="dialog-actions"><button id="clear-roster" type="button" class="small-button danger">Clear roster</button><button id="shuffle-roster" type="button" class="small-button">Shuffle players</button><button id="open-check-in" type="button" class="small-button">Open QR screen</button><button type="button" class="primary" data-close>Done</button></div>
+    <p class="field-note">Start the <a href="https://github.com/annie-do/mlgwfamilyfeud#check-players-in-over-the-internet" target="_blank" rel="noopener">online check-in helper</a> on this computer before opening the QR screen. For same-Wi-Fi check-in, run <code>python check_in.py</code>.</p>
+    <details class="typed-entry"><summary>Local connection settings</summary>
+      <label for="check-in-port">Helper port</label><input id="check-in-port" type="number" min="1024" max="65535" step="1" required>
+      <p class="field-note">Use the same port shown by the Python helper.</p>
+    </details>
+  </dialog>
+
+  <dialog id="round-dialog" aria-labelledby="round-dialog-title">
+    <form id="round-form">
+      <h2 id="round-dialog-title">Choose question and round</h2>
+      <p id="round-picker-note"></p>
+      <label for="round-type">Round type</label>
+      <select id="round-type">
+        <option value="1">Single points (1×)</option><option value="2">Double points (2×)</option><option value="3">Triple points (3×)</option><option value="custom">Custom multiplier</option><option value="bonus">Fast Money</option>
+      </select>
+      <fieldset id="round-question-field" class="round-fields">
+        <div id="round-multiplier-field" hidden><label for="round-multiplier">Point multiplier</label><input id="round-multiplier" type="number" min="1" step="1" required disabled></div>
+        <label for="round-question">Question pool</label><select id="round-question"></select>
+        <details id="round-points" class="typed-entry"><summary>Edit answer points</summary><div id="round-point-inputs" class="point-inputs"></div></details>
+      </fieldset>
+      <div id="round-bonus-fields" hidden>
+        <label for="bonus-set">Question set</label><select id="bonus-set"></select>
+        <label for="bonus-team">Playing team</label><select id="bonus-team"></select>
+        <fieldset id="bonus-questions" class="round-fields" hidden>
+          <p class="field-note">Pick five different questions in the order you want to ask them.</p>
+          <div id="bonus-question-inputs"></div>
+        </fieldset>
+      </div>
+      <div class="dialog-actions"><button type="button" class="small-button" data-close>Cancel</button><button class="primary" type="submit">Start selected round</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="reset-dialog" aria-labelledby="reset-title">
+    <form id="reset-form">
+      <h2 id="reset-title">Reset game?</h2>
+      <p>This clears scores, strikes, revealed answers, and timers. Your team names stay the same.</p>
+      <div class="dialog-actions"><button type="button" class="small-button" data-close>Cancel</button><button class="danger" type="submit">Reset game</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="guide-dialog" aria-labelledby="guide-title">
+    <h2 id="guide-title">How to play</h2>
+    <ol>
+      <li><strong>Face-off.</strong> Pick the team that buzzed first. The top answer wins immediately. Otherwise, each opponent gets one chance in turn to beat the best answer. The winner can play or pass.</li>
+      <li><strong>Play.</strong> Misses during play add a red X below the playing team’s score. After three strikes, opponents get one guess each in turn. The first correct guess wins the pot. If every steal misses, the playing team keeps it.</li>
+      <li><strong>Score.</strong> The winner banks the round pot. The default sequence uses single, double, and triple points. The highest-scoring team advances. Teams tied for the lead play sudden death.</li>
+      <li><strong>Fast Money.</strong> Two players try the same five questions in 20 and 25 seconds. Player two waits out of earshot. Duplicate answers must be replaced. A combined 200 points wins the bonus.</li>
+    </ol>
+    <p>Start the answer clock when the contestant is ready. Click Answer given as soon as they speak, then type or select their answer. Click Audience screen to open the projector window and press F there for full screen.</p>
+    <div class="dialog-actions"><button type="button" class="primary" data-close>Back to game</button></div>
+  </dialog>
+</body>
+</html>
