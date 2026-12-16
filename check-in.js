@@ -73,14 +73,21 @@ if (document.body.dataset.checkIn === 'host') {
     }
   });
 
-  document.addEventListener('keydown', async (event) => {
-    if (event.key.toLowerCase() !== 'f' || event.repeat) return;
+  const fullscreen = document.getElementById('check-in-fullscreen');
+  async function toggleFullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch {
       connectionStatus.textContent = 'Use your browser’s full screen command.';
     }
+  }
+  fullscreen?.addEventListener('click', toggleFullscreen);
+  document.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'f' && !event.repeat) toggleFullscreen();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    if (fullscreen) fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
   });
 
   if (window.opener && session && (trustedOpener || document.body.dataset.online === 'false')) pollRoster();

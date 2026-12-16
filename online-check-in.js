@@ -22,11 +22,13 @@ function startOnlineCheckIn(onPlayers) {
   const status = document.getElementById('online-check-in-status');
   const start = form.querySelector('button');
   const close = document.getElementById('close-online-check-in');
+  const show = document.getElementById('show-online-check-in');
   const storageKey = `mlgw-feud-room:${location.pathname}`;
   let credentials;
   let timer;
   let lastSavedAssignments;
   let closing = false;
+  let displayWindow;
 
   function showRoom(room) {
     credentials = room;
@@ -36,7 +38,11 @@ function startOnlineCheckIn(onPlayers) {
     } catch { /* The room still works if browser storage is unavailable. */ }
     form.hidden = Boolean(room);
     openRoom.hidden = !room;
-    if (!room) return;
+    if (!room) {
+      displayWindow?.close();
+      displayWindow = undefined;
+      return;
+    }
     const guestPage = new URL('join.html', location.href);
     guestPage.hash = room.id;
     link.href = guestPage.href;
@@ -89,6 +95,17 @@ function startOnlineCheckIn(onPlayers) {
     } finally {
       start.disabled = false;
     }
+  });
+  show.addEventListener('click', () => {
+    if (!credentials) return;
+    if (displayWindow && !displayWindow.closed) {
+      displayWindow.focus();
+      return;
+    }
+    const display = new URL('check-in-screen.html', location.href);
+    display.hash = credentials.id;
+    displayWindow = window.open(display.href, `mlgw-online-check-in-${credentials.id}`, 'popup');
+    if (!displayWindow) status.textContent = 'Allow pop-ups to open the QR display.';
   });
   close.addEventListener('click', async () => {
     const room = credentials;

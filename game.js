@@ -626,11 +626,17 @@ function renderBonusStage() {
   if (bonus.phase === 'result') {
     const score = bonusScore();
     byId('question').textContent = `${score} points · ${score >= fastMoneyGoal ? 'Bonus won!' : 'Bonus complete'}`;
-    const results = bonus.questions.map((_, index) => bonus.answers.map((entries) => {
-      const response = entries[index];
-      return `<div class="bonus-row"><span>${escapeHtml(response.answer || 'Passed')}</span><strong>${bonusPoints(index, response)}</strong></div>`;
-    }).join('')).join('');
-    setStageHtml('answers', `<div class="bonus-column-label">Player 1</div><div class="bonus-column-label">Player 2</div>${results}`);
+    const results = bonus.questions.map(({ question }, index) => {
+      const responses = bonus.answers.map((entries) => {
+        const response = entries[index];
+        return `<td><div class="bonus-row"><span>${escapeHtml(response.answer || 'Passed')}</span><strong>${bonusPoints(index, response)}</strong></div></td>`;
+      }).join('');
+      return `<tr><th scope="row">${escapeHtml(question)}</th>${responses}</tr>`;
+    }).join('');
+    setStageHtml('answers', `<table class="bonus-results" aria-label="Fast Money results">
+      <thead><tr><th scope="col">Question</th><th scope="col">Player 1</th><th scope="col">Player 2</th></tr></thead>
+      <tbody>${results}</tbody>
+    </table>`);
     byId('stage-status').textContent = `${teamName(bonus.team)} · ${score} of ${fastMoneyGoal} points`;
     return;
   }

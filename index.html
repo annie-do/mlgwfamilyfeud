@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090f23">
   <title>MLGW Family Feud</title>
-  <link rel="stylesheet" href="styles.css?v=scorecard-turns">
+  <link rel="stylesheet" href="styles.css?v=bonus-check-in">
   <script defer src="questions.js?v=fast-money-answers"></script>
   <script defer src="check-in-config.js"></script>
-  <script defer src="online-check-in.js"></script>
+  <script defer src="online-check-in.js?v=bonus-check-in"></script>
   <script defer src="check-in-qr.js"></script>
-  <script defer src="game.js?v=fast-money-answers"></script>
+  <script defer src="game.js?v=bonus-check-in"></script>
 </head>
 <body>
   <header class="topbar">
@@ -134,6 +134,7 @@
       <section id="online-check-in-room" hidden aria-label="Guest check-in link">
         <canvas id="online-check-in-qr" class="join-qr" role="img" aria-label="Scan to open guest check-in"></canvas>
         <p><a id="online-check-in-link" target="_blank" rel="noopener"></a></p>
+        <button id="show-online-check-in" type="button" class="primary">Open QR display</button>
         <button id="close-online-check-in" type="button" class="small-button">End online check-in</button>
       </section>
     </details>

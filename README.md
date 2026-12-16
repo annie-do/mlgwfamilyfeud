@@ -23,7 +23,7 @@ The host page saves your game automatically as JSON in the browser’s local sto
 The host game and guest form both open on GitHub Pages. A Cloudflare Worker receives guest names and returns team assignments.
 
 1. On the host laptop, open the [game](https://annie-do.github.io/mlgwfamilyfeud/) and choose **Team check-in → Online QR check-in**.
-2. Enter the host password and select **Start online check-in**. Share the QR or link with guests. Guests can use mobile data or their own Wi-Fi.
+2. Enter the host password and select **Start online check-in**. Choose **Open QR display**, move that window to the projector, and click **Full screen** or press **F**. Guests can scan with their phones using mobile data or Wi-Fi.
 3. Keep the host game open so it can assign players to teams. Select **End online check-in** when finished. This closes the join link and clears the hosted room. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
 
 ### Deploy the hosted check-in service
@@ -74,7 +74,7 @@ If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run 
 2. Choose **Start 3s clock**, **Start 5s clock**, or **Start 10s clock** when a contestant is ready. Click the matching answer as soon as they speak, or click **Answer given** to stop the clock while you look for their response. An expired clock counts as a miss.
 3. The face-off winner chooses to play or pass to another team. Correct answers add to the round pot. Each main-round miss adds a red X under the playing team’s score. After three strikes, choose which opponent tries to steal. Each opponent gets one guess. The first correct steal wins the pot and adds the points for that answer. If every opponent misses, the playing team wins the pot.
 4. Select **Award round pot** during play to end the board and award its points to any team, or select **Award round points** when the board ends. You can change the amount or enter zero. **Reassign round pot** replaces the award before the next board. Use **Adjust points** to add or subtract points from any team. For automatic scoring, turn on **Automatically award round points** in **Setup**. If teams tie for the lead after three rounds, those teams play sudden death for a deciding point.
-5. In **Fast Money**, read the first question before starting each clock. Player one gets 20 seconds for all five questions. Player two gets 25 seconds for the same five questions and must replace duplicate answers. Both sets of answers appear when player two finishes. The team needs 200 combined points to win the bonus. [Family Feud Live Fast Money rules](https://familyfeudlive.com/rules2019_03.pdf#page=9).
+5. In **Fast Money**, read the first question before starting each clock. Player one gets 20 seconds for all five questions. Player two gets 25 seconds for the same five questions and must replace duplicate answers. When both players finish, each question appears alongside both answers and their points. The team needs 200 or more combined points to win the bonus. [Family Feud Live Fast Money rules](https://familyfeudlive.com/rules2019_03.pdf#page=9).
 
 The **MLGW Employee Edition** Fast Money preset has five questions with several scored answers each. Click the answer the contestant gave to record its points and advance. Use **Pass / next question** to skip, or **Type a guess** to enter a response outside the answer key.
 

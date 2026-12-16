@@ -130,6 +130,7 @@ def page(mode, join_url):
             <p id="connection" role="status">Connecting to the game…</p>
             <img class="join-qr" src="/qr.svg" alt="QR code for the team check-in link">
             <p><a href="{url}" target="_blank" rel="noopener">{url}</a></p>
+            <button id="check-in-fullscreen" type="button" class="small-button">Full screen</button>
           </div><section id="qr-rosters" class="qr-rosters" aria-labelledby="qr-teams-title" hidden>
             <h2 id="qr-teams-title">Assigned teams</h2><div id="qr-teams" class="roster-teams"></div>
           </section></div>'''
@@ -138,11 +139,12 @@ def page(mode, join_url):
           <form id="join-form"><label for="name">Your name</label>
           <input id="name" name="name" autocomplete="name" maxlength="60" required>
           <button type="submit" class="primary">Join game</button></form><p id="connection" role="status"></p>'''
+    screen_classes = "join-screen check-in-display" if mode == "host" else "join-screen"
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>MLGW Family Feud · Team check-in</title><link rel="stylesheet" href="/styles.css?v=winter">
-      <script defer src="/check-in.js"></script></head><body data-check-in="{mode}" data-online="{online}">
-      <main class="join-screen"><section class="join-card"><div class="round-label">MLGW Family Feud</div>{content}</section></main></body></html>'''
+      <title>MLGW Family Feud · Team check-in</title><link rel="stylesheet" href="/styles.css?v=bonus-check-in">
+      <script defer src="/check-in.js?v=bonus-check-in"></script></head><body data-check-in="{mode}" data-online="{online}">
+      <main class="{screen_classes}"><section class="join-card"><div class="round-label">MLGW Family Feud</div>{content}</section></main></body></html>'''
 
 
 class CheckInServer(ThreadingHTTPServer):
