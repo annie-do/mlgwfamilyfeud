@@ -207,7 +207,10 @@ class CheckInHandler(BaseHTTPRequestHandler):
             self.write(200, page("join", check_in.join_url), "text/html; charset=utf-8")
         elif path in ("/", "/host") and self.host_only():
             self.write(200, page("host", check_in.join_url), "text/html; charset=utf-8")
-        elif path in ("/index.html", "/game.js", "/questions.js") and self.host_only():
+        elif path in (
+            "/index.html", "/game.js", "/questions.js",
+            "/check-in-config.js", "/online-check-in.js", "/check-in-qr.js",
+        ) and self.host_only():
             kind = "text/html" if path.endswith(".html") else "text/javascript"
             self.write(200, (ROOT / path[1:]).read_bytes(), f"{kind}; charset=utf-8")
         elif path == "/qr.svg" and self.host_only():

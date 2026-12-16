@@ -20,7 +20,27 @@ The host page saves your game automatically as JSON in the browser’s local sto
 
 ## Check players in over the internet
 
-GitHub Pages serves the game. The Python helper processes guest check-ins on the host laptop, and a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) gives guests an HTTPS link that works on mobile data or another Wi-Fi network.
+The host game and guest form both open on GitHub Pages. A Cloudflare Worker receives guest names and returns team assignments.
+
+1. On the host laptop, open the [game](https://annie-do.github.io/mlgwfamilyfeud/) and choose **Team check-in → Online QR check-in**.
+2. Enter the host password and select **Start online check-in**. Share the QR or link with guests. Guests can use mobile data or their own Wi-Fi.
+3. Keep the host game open so it can assign players to teams. Select **End online check-in** when finished. This closes the join link and clears the hosted room. The host’s saved roster stays in the game. Rooms close automatically after eight hours.
+
+### Deploy the hosted check-in service
+
+From the repository root, sign in to [Cloudflare Workers](https://developers.cloudflare.com/workers/wrangler/commands/#login), deploy the Worker, and set a host password that only event hosts know.
+
+```powershell
+npx wrangler login --device
+npx wrangler deploy --config check-in-worker/wrangler.toml
+npx wrangler secret put HOST_PASSWORD --config check-in-worker/wrangler.toml
+```
+
+Set `checkInApi` in `check-in-config.js` to the HTTPS origin printed by Wrangler, with no trailing slash, and push the updated file to `main`. Keep the host password in the Worker secret.
+
+### Use the Python helper with a Quick Tunnel
+
+The Python helper can also use a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). In the game, use **Team check-in → Local connection settings → Open local QR screen**.
 
 1. Download or clone this repository onto the host laptop, then [install cloudflared](https://developers.cloudflare.com/tunnel/downloads/). Open two terminals in the game folder.
 2. Start the tunnel in the first terminal and copy the HTTPS address ending in `.trycloudflare.com`.
@@ -35,7 +55,7 @@ GitHub Pages serves the game. The Python helper processes guest check-ins on the
    python check_in.py --public-url https://YOUR-TUNNEL.trycloudflare.com
    ```
 
-4. On the host laptop, open the [GitHub Pages game](https://annie-do.github.io/mlgwfamilyfeud/) or [the game served by the helper](http://127.0.0.1:8766/index.html). Choose **Team check-in → Open QR screen**. Keep the game, QR window, helper, and tunnel open. Once the screen says **Phone check-in is open**, scan it with a phone on mobile data and confirm that the submitted name gets a team and appears in the host roster.
+4. On the host laptop, open the [GitHub Pages game](https://annie-do.github.io/mlgwfamilyfeud/) or [the game served by the helper](http://127.0.0.1:8766/index.html). Choose **Team check-in → Local connection settings → Open local QR screen**. Keep the game, QR window, helper, and tunnel open. Once the screen says **Phone check-in is open**, scan it with a phone on mobile data and confirm that the submitted name gets a team and appears in the host roster.
 5. Press **Ctrl+C** in both terminals when check-in is over. The next session gets a new QR link. The public link only gives guests access to the join form and their own assignment. Use port `8767` for the tunnel and leave **Helper port** in the game set to `8766`.
 
 If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run the host laptop on a network that allows the tunnel, such as an approved mobile hotspot. Guests can still use their own internet connections.
@@ -43,7 +63,7 @@ If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run 
 ## Check players in on the same Wi-Fi and balance the teams
 
 1. Open **Team check-in** to add players and see the rosters. Phone check-ins join a smallest team. For manual entries, choose **Smallest team** or a specific team. Use **Edit** beside a player to correct their name, move them to another team, or remove them. Use **Shuffle players** to randomly reassign everyone while keeping team sizes as even as possible. The roster autosaves with the game.
-2. For phone check-in, run `python check_in.py` from the game folder on the host laptop. The helper uses port `8766` by default, and `http://127.0.0.1:8766/` previews the QR page. To connect team assignments, open **Team check-in → Open QR screen** from the game, move that window to the projector, and press **F** there for full screen. Keep the original game window open.
+2. For phone check-in, run `python check_in.py` from the game folder on the host laptop. The helper uses port `8766` by default, and `http://127.0.0.1:8766/` previews the QR page. To connect team assignments, open **Team check-in → Local connection settings → Open local QR screen** from the game, move that window to the projector, and press **F** there for full screen. Keep the original game window open.
 3. Guests on the same Wi-Fi scan the code, enter their names, and get their team on their phones. The QR screen shows the full rosters. On the game board, click a team’s player count to open its member grid. The host can click **Show on audience screen** to project that roster. Check-in uses the host laptop and Python’s standard library. Guest Wi-Fi must allow phones to reach the laptop.
 4. If the QR screen lists the wrong network address, restart the helper with `python check_in.py --address YOUR_WIFI_IPV4`. To end phone check-in, press **Ctrl+C** in the terminal. The host roster remains available.
 5. If port `8766` is in use, run `python check_in.py --port 8787` and set **Team check-in → Local connection settings → Helper port** to `8787`.

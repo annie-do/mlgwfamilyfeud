@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join a team · MLGW Family Feud</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="check-in-config.js"></script>
+  <script defer src="online-check-in.js"></script>
+  <script defer src="join.js"></script>
+</head>
+<body>
+  <main class="join-screen">
+    <section class="join-card">
+      <div class="round-label">MLGW Family Feud</div>
+      <h1>Join a team</h1>
+      <form id="guest-form" hidden>
+        <label for="guest-name">Your name</label>
+        <input id="guest-name" name="name" autocomplete="name" maxlength="60" required>
+        <button type="submit" class="primary">Check in</button>
+      </form>
+      <p id="guest-status" role="status">Opening check-in…</p>
+    </section>
+  </main>
+</body>
+</html>

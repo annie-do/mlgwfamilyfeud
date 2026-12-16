@@ -1,0 +1,15 @@
+name = "mlgw-family-feud-check-in"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = true
+
+[vars]
+PAGES_ORIGIN = "https://annie-do.github.io"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "CheckInRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CheckInRoom"]
