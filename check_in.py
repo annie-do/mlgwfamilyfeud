@@ -218,6 +218,8 @@ class CheckInHandler(BaseHTTPRequestHandler):
         elif path in ("/check-in.js", "/styles.css"):
             filename, kind = ("check-in.js", "text/javascript") if path.endswith(".js") else ("styles.css", "text/css")
             self.write(200, (ROOT / filename).read_bytes(), f"{kind}; charset=utf-8")
+        elif path == "/winter-woodland.jpg":
+            self.write(200, (ROOT / path[1:]).read_bytes(), "image/jpeg")
         elif path == "/host/players" and self.host_only():
             with check_in.lock:
                 records = [{"id": key, "name": player["name"], "pending": not player["processed"]} for key, player in check_in.players.items()]

@@ -51,26 +51,34 @@ button:hover:enabled { background: #284069; }
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: radial-gradient(ellipse at 50% 27%, #254791 0%, #142d68 34%, #101f49 55%, #080e23 92%);
+  background: linear-gradient(180deg, #09152825, #09152852),
+    #102441 url('winter-woodland.jpg') center / cover no-repeat;
   border-bottom: 1px solid #344469;
 }
-.spotlights {
+:is(.stage, .join-screen)::before,
+:is(.stage, .join-screen)::after {
+  content: '';
+  --snow-tile: 253px;
   position: absolute;
   z-index: -1;
-  inset: 0;
+  inset: calc(-1 * var(--snow-tile)) 0 0;
+  pointer-events: none;
   background:
-    radial-gradient(ellipse at 50% 110%, #3b62ae66 0%, transparent 65%),
-    repeating-linear-gradient(90deg, transparent 0 7vw, #719af014 7vw calc(7vw + 1px));
-  mask-image: linear-gradient(#000 75%, transparent);
+    radial-gradient(circle at 11% 19%, #f0f7ffc9 1px, transparent 2px),
+    radial-gradient(circle at 77% 24%, #f0f7ff9c 1.5px, transparent 2.5px),
+    radial-gradient(circle at 40% 53%, #f0f7ff8f 1px, transparent 2px),
+    radial-gradient(circle at 93% 68%, #f0f7ffbd 1px, transparent 2px),
+    radial-gradient(circle at 25% 84%, #f0f7ffa1 1.5px, transparent 2.5px);
+  background-size: 211px var(--snow-tile);
 }
-.spotlights::before {
-  content: '';
-  position: absolute;
-  inset: -8% -5% 0;
+:is(.stage, .join-screen)::after {
+  --snow-tile: 359px;
   background:
-    conic-gradient(from 145deg at 31% -10%, transparent 0deg, #86b8ff30 14deg, #86b8ff0a 28deg, transparent 38deg),
-    conic-gradient(from 179deg at 69% -10%, transparent 0deg, #86b8ff0a 10deg, #86b8ff30 24deg, transparent 37deg);
-  transform-origin: 50% 0;
+    radial-gradient(circle at 19% 28%, #f7fbffe0 2px, transparent 3.5px),
+    radial-gradient(circle at 73% 15%, #f7fbffb8 1.5px, transparent 3px),
+    radial-gradient(circle at 86% 57%, #f7fbffcf 2px, transparent 3.5px),
+    radial-gradient(circle at 43% 77%, #f7fbffe0 2px, transparent 3.5px);
+  background-size: 309px var(--snow-tile);
 }
 .stage-inner { max-width: 1140px; margin: auto; padding: 19px 24px 15px; }
 .show-title { display: grid; justify-items: center; gap: 0; margin: 0 0 16px; text-align: center; text-transform: uppercase; }
@@ -286,7 +294,17 @@ dialog .field-note { margin-top: 5px; }
 .roster-dialog .roster-card li { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
 .roster-dialog .roster-card li span { min-width: 0; }
 .roster-dialog .roster-card li button { flex-shrink: 0; min-height: 30px; padding: 3px 6px; }
-.join-screen { display: grid; place-items: center; min-height: 100vh; padding: 18px; }
+.join-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 18px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(#09152838, #09152863),
+    #102441 url('winter-woodland.jpg') center / cover no-repeat;
+}
 .join-card { width: min(100%, 620px); padding: clamp(16px, 5vw, 32px); border: 1px solid #506390; border-radius: 16px; background: #101c37; text-align: center; }
 .join-card h1 { margin-top: 8px; font-size: clamp(1.55rem, 5vw, 2.7rem); }
 .join-card p { color: var(--muted); overflow-wrap: anywhere; }
@@ -322,16 +340,16 @@ dialog li { margin-bottom: 7px; }
 .audience .answer-tile { min-height: clamp(47px, 7vh, 76px); }
 
 @keyframes reveal { from { opacity: .55; transform: scaleY(.64); } to { opacity: 1; transform: scaleY(1); } }
-@keyframes spotlight-drift {
-  from { transform: translateX(-1.5%) rotate(-1.2deg); }
-  to { transform: translateX(1.5%) rotate(1.2deg); }
+@keyframes snowfall {
+  to { transform: translateY(var(--snow-tile)); }
 }
 @keyframes marquee-lap {
   from { offset-distance: 0%; }
   to { offset-distance: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .spotlights::before { animation: spotlight-drift 26s ease-in-out infinite alternate; }
+  :is(.stage, .join-screen)::before { animation: snowfall 22s linear infinite; }
+  :is(.stage, .join-screen)::after { animation: snowfall 15s linear infinite; }
   @supports (offset-path: inset(8px round 19px)) {
     .marquee-lights::before { content: ''; animation: marquee-lap 12s linear infinite; }
   }
