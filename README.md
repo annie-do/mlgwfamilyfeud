@@ -70,7 +70,7 @@ If cloudflared reports that it cannot connect to Cloudflare on port `7844`, run 
 
 ## Host a round
 
-1. Choose the team that buzzed first. Click the matching answer in the **Host answer key**, or mark a miss. Unless a team finds the top answer, pick the next eligible opponent to answer. Each opponent gets one chance. If no team finds an answer, repeat the face-off.
+1. In the host window, click a team’s scorecard or its button in **Host controls** to pick who buzzed first. Click the matching answer in the **Host answer key**, or mark a miss. Unless a team finds the top answer, pick the next eligible opponent to answer. Each opponent gets one chance. If no team finds an answer, repeat the face-off.
 2. Choose **Start 3s clock**, **Start 5s clock**, or **Start 10s clock** when a contestant is ready. Click the matching answer as soon as they speak, or click **Answer given** to stop the clock while you look for their response. An expired clock counts as a miss.
 3. The face-off winner chooses to play or pass to another team. Correct answers add to the round pot. Each main-round miss adds a red X under the playing team’s score. After three strikes, choose which opponent tries to steal. Each opponent gets one guess. The first correct steal wins the pot and adds the points for that answer. If every opponent misses, the playing team wins the pot.
 4. Select **Award round points** to confirm the team and amount. It starts with the winner and the round pot, and the host can change either or enter zero. Use **Adjust points** to add or subtract points from any team. For automatic scoring, turn on **Automatically award round points** in **Setup**. If teams tie for the lead after three rounds, those teams play sudden death for a deciding point.

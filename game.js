@@ -465,14 +465,30 @@ function renderAnswerClock() {
   setStageHtml('answer-clock', `<span class="${status}">${labels[status]}</span>`);
 }
 
+function scoreCardTeamPicker() {
+  const { round, bonus } = state;
+  if (bonus) return {};
+  switch (round.phase) {
+    case 'buzz': return { action: 'buzz', eligible: faceoffTeams() };
+    case 'faceoff-pick': return { action: 'select-team', eligible: round.faceoffQueue };
+    case 'steal-pick': return { action: 'select-team', eligible: round.stealQueue };
+    case 'choice': return { action: 'pass', eligible: state.names.map((_, team) => team) };
+    default: return {};
+  }
+}
+
 function renderScoreboard() {
   const { round, bonus } = state;
+  const { action, eligible } = scoreCardTeamPicker();
   const active = bonus ? bonus.team : round.phase === 'champion' ? state.champion : round.team;
   const teams = rosterByTeam().map(({ name, players }, team) => {
     const count = team === round.playingTeam ? round.strikes : 0;
     const marks = bonus || round.tiebreak ? '' : strikeMarks(count);
+    const turn = eligible?.includes(team)
+      ? `<button type="button" class="score-turn-button" data-action="${action === 'pass' && team === round.team ? 'play' : action}" data-value="${team}" aria-labelledby="score-team-${team}" title="Select team"></button>`
+      : '';
     const roster = players.length ? `<button type="button" class="score-roster-button" data-score-team="${team}" aria-haspopup="dialog" aria-describedby="score-team-${team}">${playerCount(players.length)}</button>` : '';
-    return `<div class="score-card${active === team ? ' active' : ''}"><span id="score-team-${team}">${escapeHtml(name)}</span><strong>${state.scores[team]}</strong>${marks}${roster}</div>`;
+    return `<div class="score-card${active === team ? ' active' : ''}"><span id="score-team-${team}">${escapeHtml(name)}</span><strong>${state.scores[team]}</strong>${marks}${turn}${roster}</div>`;
   });
   const potLabel = bonus ? 'Bonus goal' : round.tiebreak ? 'Tie-break' : 'Round pot';
   const multiTeam = teams.length > minTeams;
@@ -622,11 +638,11 @@ function renderControls() {
         controls = faceoffTeams().map((team, index) => button(`${teamName(team)} buzzed`, 'buzz', index === 0 ? 'primary' : '', team)).join('');
         break;
       case 'faceoff-pick':
-        instruction = 'Choose the next team to answer in the face-off.';
+        instruction = 'Click a team’s scorecard or button to choose who answers next.';
         controls = round.faceoffQueue.map((team) => button(`${teamName(team)} answers`, 'select-team', '', team)).join('');
         break;
       case 'steal-pick':
-        instruction = 'Choose which team gets the next steal attempt.';
+        instruction = 'Click a team’s scorecard or button to choose who tries to steal.';
         controls = round.stealQueue.map((team) => button(`${teamName(team)} tries to steal`, 'select-team', '', team)).join('');
         break;
       case 'choice':
@@ -1057,6 +1073,12 @@ function startSelectedRound() {
 function publishStage() {
   if (!audienceWindow || audienceWindow.closed) return;
   const stage = Object.fromEntries(stageIds.map((id) => [id, byId(id).innerHTML]));
+  const scoreboard = byId('scoreboard');
+  if (scoreboard.querySelector('.score-turn-button')) {
+    const display = scoreboard.cloneNode(true);
+    display.querySelectorAll('.score-turn-button').forEach((button) => button.remove());
+    stage.scoreboard = display.innerHTML;
+  }
   audienceWindow.postMessage({ kind: 'showdown-stage', stage, teams: rosterByTeam(), presentedRosterTeam }, '*');
 }
 
@@ -1093,6 +1115,7 @@ async function toggleFullscreen() {
 byId('scoreboard').addEventListener('click', (event) => {
   const button = event.target.closest('[data-score-team]');
   if (button) openTeamRoster(Number(button.dataset.scoreTeam));
+  else if (!audienceMode) handleControl(event);
 });
 byId('close-team-roster').addEventListener('click', () => byId('team-roster-dialog').close());
 byId('team-roster-dialog').addEventListener('close', () => {
